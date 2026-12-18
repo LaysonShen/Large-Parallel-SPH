@@ -265,6 +265,31 @@ void test_dg2d() {
     check(std::log(coarse / fine) / std::log(Real(2)) > Real(1),
           "DG2D converges faster than first order");
 }
+void test_dg2d_limiter() {
+    using namespace sph::math;
+    Dg2DAdvection step(10, 10, Real(0.1), Real(0.1), sph::Vec3(1, 0, 0), 1);
+    step.project([](Real x, Real) { return x < Real(0.5) ? Real(1) : Real(0); });
+    step.limit(FluxLimiter::Minmod);
+    const Real points[3] = {Real(-1), Real(0), Real(1)};
+    for (int j = 0; j < step.ny(); ++j) {
+        for (int i = 0; i < step.nx(); ++i) {
+            for (int b = 0; b < 3; ++b) {
+                for (int a = 0; a < 3; ++a) {
+                    const Real value = step.evaluate(i, j, points[a], points[b]);
+                    check(value >= Real(-1e-12) && value <= Real(1) + Real(1e-12),
+                          "DG2D limiter prevents a step overshoot");
+                }
+            }
+        }
+    }
+
+    Dg2DAdvection linear(10, 10, Real(0.1), Real(0.1), sph::Vec3(1, 0, 0), 1);
+    linear.project([](Real x, Real) { return x; });
+    const Real slope = linear.coefficient(5, 5, 1);
+    linear.limit(FluxLimiter::Minmod);
+    check(std::fabs(linear.coefficient(5, 5, 1) - slope) < Real(1e-12),
+          "DG2D limiter preserves a linear field");
+}
 void test_boundary_force() {
     const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0),
                              sph::Vec3i(0, 0, 0));
@@ -1094,6 +1119,7 @@ int main() {
     test_more_limiters();
     test_spatial_operators();
     test_dg2d();
+    test_dg2d_limiter();
     test_wall_function_coupling();
     test_boundary_force();
     test_implicit_viscosity();

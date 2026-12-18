@@ -8,6 +8,7 @@
 #include "sph/core/macros.hpp"
 #include "sph/core/types.hpp"
 #include "sph/core/vec3.hpp"
+#include "sph/math/limiters.hpp"
 
 namespace sph {
 namespace math {
@@ -47,6 +48,41 @@ public:
     }
 
     Real cell_average(int i, int j) const { return coefficient(i, j, 0); }
+
+    Real evaluate(int i, int j, Real xi, Real eta) const {
+        return value(coefficients_, i, j, xi, eta);
+    }
+
+    // TVD slope limiting for the p=1 modes.  The cell average is preserved,
+    // the x/y slopes are limited against neighbour averages, and the cross
+    // term is dropped to avoid a non-monotone corner overshoot.
+    void limit(FluxLimiter limiter) {
+        if (order_ < 1) return;
+        std::vector<Real> averages(static_cast<Size>(nx_) * static_cast<Size>(ny_));
+        for (int j = 0; j < ny_; ++j) {
+            for (int i = 0; i < nx_; ++i) {
+                averages[static_cast<Size>(j) * static_cast<Size>(nx_) +
+                         static_cast<Size>(i)] = cell_average(i, j);
+            }
+        }
+        auto average = [&](int i, int j) {
+            return averages[static_cast<Size>(wrap(j, ny_)) *
+                                static_cast<Size>(nx_) +
+                            static_cast<Size>(wrap(i, nx_))];
+        };
+        for (int j = 0; j < ny_; ++j) {
+            for (int i = 0; i < nx_; ++i) {
+                const Real center = average(i, j);
+                const LinearReconstruction x = limit_linear(
+                    average(i - 1, j), center, average(i + 1, j), limiter);
+                const LinearReconstruction y = limit_linear(
+                    average(i, j - 1), center, average(i, j + 1), limiter);
+                coefficient(i, j, 1) = x.right_face - center;
+                coefficient(i, j, 2) = y.right_face - center;
+                coefficient(i, j, 3) = Real(0);
+            }
+        }
+    }
 
     void project(const std::function<Real(Real, Real)>& function) {
         const Real gauss = Real(1) / SPH_SQRT(Real(3));
