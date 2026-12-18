@@ -12,6 +12,7 @@
 #define SPH_POW(x, y) Kokkos::pow((x), (y))
 #define SPH_TANH(x) Kokkos::tanh(x)
 #define SPH_LOG(x) Kokkos::log(x)
+#define SPH_EXP(x) Kokkos::exp(x)
 #else
 #include <cmath>
 #define SPH_HD
@@ -20,4 +21,5 @@
 #define SPH_POW(x, y) std::pow((x), (y))
 #define SPH_TANH(x) std::tanh(x)
 #define SPH_LOG(x) std::log(x)
+#define SPH_EXP(x) std::exp(x)
 #endif

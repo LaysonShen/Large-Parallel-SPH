@@ -31,7 +31,7 @@
   - [x] HLLC、HLL、Rusanov、Roe Riemann 求解器；HLLC + MUSCL 的 Sod 激波管测试。
   - [x] DG 2D 笛卡尔网格标量对流原型（p=0/1，周期边界，SSP-RK2）。
   - [ ] DG 与 SPH 后端耦合及多维限制器。
-- [ ] `include/sph/math/kernel.hpp` 扩展
+- [x] `include/sph/math/kernel.hpp` 扩展
   - [x] Wendland C2/C4/C6（模板选择，归一化数值积分）。
   - [ ] 支持不同维度的归一化和导数。
   - [ ] 核支撑半径与 `h` 的显式约定。

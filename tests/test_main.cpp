@@ -74,8 +74,8 @@ using sph::Vec3;
 
 constexpr Real pi = Real(3.14159265358979323846264338327950288);
 
-template <int Dim>
-Real integrate_kernel(const sph::math::CubicSpline& kernel) {
+template <int Dim, class Kernel>
+Real integrate_kernel(const Kernel& kernel) {
     const Real radius = kernel.support_radius();
     const int samples = 40000;
     const Real dr = radius / Real(samples);
@@ -95,6 +95,12 @@ TEST(kernel_normalization) {
     CHECK_NEAR(integrate_kernel<1>(sph::math::CubicSpline(h, 1)), Real(1), Real(1e-3));
     CHECK_NEAR(integrate_kernel<2>(sph::math::CubicSpline(h, 2)), Real(1), Real(1e-3));
     CHECK_NEAR(integrate_kernel<3>(sph::math::CubicSpline(h, 3)), Real(1), Real(1e-3));
+    CHECK_NEAR(integrate_kernel<1>(sph::math::QuinticSpline(h, 1)), Real(1), Real(1e-3));
+    CHECK_NEAR(integrate_kernel<2>(sph::math::QuinticSpline(h, 2)), Real(1), Real(1e-3));
+    CHECK_NEAR(integrate_kernel<3>(sph::math::QuinticSpline(h, 3)), Real(1), Real(1e-3));
+    CHECK_NEAR(integrate_kernel<1>(sph::math::Gaussian(h, 1)), Real(1), Real(1e-3));
+    CHECK_NEAR(integrate_kernel<2>(sph::math::Gaussian(h, 2)), Real(1), Real(1e-3));
+    CHECK_NEAR(integrate_kernel<3>(sph::math::Gaussian(h, 3)), Real(1), Real(1e-3));
 }
 
 TEST(kernel_derivative_matches_finite_difference) {
@@ -108,6 +114,25 @@ TEST(kernel_derivative_matches_finite_difference) {
     }
 }
 
+TEST(kernel_derivative_matches_finite_difference_more)
+{
+    const Real h = Real(0.1);
+    const Real eps = Real(1e-7);
+    const sph::math::QuinticSpline quintic(h, 3);
+    const Real quintic_points[] = {Real(0.4) * h, Real(1.3) * h, Real(2.2) * h};
+    for (Real r : quintic_points) {
+        const Real fd = (quintic.value(r + eps) - quintic.value(r - eps)) /
+                        (Real(2) * eps);
+        CHECK_NEAR(quintic.derivative(r), fd, Real(1e-4));
+    }
+    const sph::math::Gaussian gaussian(h, 3);
+    const Real gaussian_points[] = {Real(0.4) * h, Real(1.3) * h, Real(2.2) * h};
+    for (Real r : gaussian_points) {
+        const Real fd = (gaussian.value(r + eps) - gaussian.value(r - eps)) /
+                        (Real(2) * eps);
+        CHECK_NEAR(gaussian.derivative(r), fd, Real(1e-4));
+    }
+}
 TEST(cell_list_matches_brute_force) {
     const Size n = 400;
     const Real support = Real(0.15);
