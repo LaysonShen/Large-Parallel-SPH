@@ -1962,8 +1962,79 @@ void test_dg_density_filter() {
           "DG density filter returns the cell average");
 }
 
+void test_ghost_fluid_boundary() {
+    using namespace sph::boundary;
+    const sph::Domain domain(sph::Vec3(0, 0, 0), sph::Vec3(1, 1, 1),
+                             sph::Vec3i(0, 0, 0));
+    const GhostState slip = mirror_state(
+        sph::Vec3(Real(0.1), Real(0.5), Real(0)), sph::Vec3(1, 2, 3),
+        Real(1000), Real(100), Real(1), domain, 0, false,
+        GhostVelocityModel::FreeSlip);
+    check(std::fabs(slip.position.x + Real(0.1)) < Real(1e-12),
+          "ghost position is mirrored across the wall");
+    check(std::fabs(slip.velocity.x + Real(1)) < Real(1e-12) &&
+              std::fabs(slip.velocity.y - Real(2)) < Real(1e-12) &&
+              std::fabs(slip.velocity.z - Real(3)) < Real(1e-12),
+          "free-slip ghost reverses only the normal velocity");
+    check(slip.density == Real(1000) && slip.pressure == Real(100) &&
+              slip.mass == Real(1),
+          "ghost copies density, pressure and mass");
+
+    const GhostState no_slip = mirror_state(
+        sph::Vec3(Real(0.9), Real(0.5), Real(0)), sph::Vec3(1, 2, 3),
+        Real(1000), Real(100), Real(1), domain, 0, true,
+        GhostVelocityModel::NoSlip);
+    check(std::fabs(no_slip.position.x - Real(1.1)) < Real(1e-12),
+          "upper-wall ghost position is outside the domain");
+    check(std::fabs(no_slip.velocity.x + Real(1)) < Real(1e-12) &&
+              std::fabs(no_slip.velocity.y + Real(2)) < Real(1e-12) &&
+              std::fabs(no_slip.velocity.z + Real(3)) < Real(1e-12),
+          "no-slip ghost reverses the full velocity");
+
+    // Compare the wall-normal pressure acceleration from one mirrored ghost
+    // with a row of dynamic boundary particles using the same kernel.
+    const sph::math::CubicSpline kernel(Real(0.2), 2);
+    const sph::Vec3 fluid_position(Real(0.1), Real(0.5), Real(0));
+    const Real fluid_density = Real(1000);
+    const Real fluid_pressure = Real(100);
+    const Real fluid_mass = Real(1);
+    const GhostState ghost = mirror_state(
+        fluid_position, sph::Vec3(), fluid_density, fluid_pressure,
+        fluid_mass, domain, 0, false, GhostVelocityModel::NoSlip);
+    const sph::Vec3 ghost_r = fluid_position - ghost.position;
+    const Real ghost_distance = norm(ghost_r);
+    const sph::Vec3 ghost_gradient =
+        kernel.gradient(ghost_r);
+    const sph::Vec3 ghost_acceleration =
+        ghost_gradient * (-fluid_mass *
+                          (fluid_pressure / (fluid_density * fluid_density) +
+                           ghost.pressure / (ghost.density * ghost.density)));
+
+    sph::Vec3 wall_acceleration;
+    for (int k = -4; k <= 4; ++k) {
+        const sph::Vec3 wall_position(
+            Real(0), Real(0.5) + Real(0.05) * static_cast<Real>(k), Real(0));
+        const sph::Vec3 r = fluid_position - wall_position;
+        const Real distance = norm(r);
+        if (distance >= kernel.support_radius()) continue;
+        const sph::Vec3 gradient = kernel.gradient(r);
+        wall_acceleration +=
+            gradient * (-Real(1) *
+                        (fluid_pressure / (fluid_density * fluid_density) +
+                         Real(100) / (Real(1000) * Real(1000))));
+    }
+    check(ghost_acceleration.x > Real(0),
+          "ghost-fluid pressure pushes away from the wall");
+    check(wall_acceleration.x > Real(0),
+          "dynamic boundary particles push away from the wall");
+    const Real ratio = ghost_acceleration.x / wall_acceleration.x;
+    check(ratio > Real(0.05) && ratio < Real(20),
+          "ghost-fluid and dynamic-wall accelerations are the same order");
+}
+
 int main() {
     test_boundary_faces();
+    test_ghost_fluid_boundary();
     test_discretization_parsing();
     test_smagorinsky();
     test_turbulence_models();

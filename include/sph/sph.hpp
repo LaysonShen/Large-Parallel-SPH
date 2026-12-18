@@ -15,6 +15,7 @@
 #include "sph/core/macros.hpp"
 #include "sph/core/mat3.hpp"
 #include "sph/boundary/boundary_conditions.hpp"
+#include "sph/boundary/ghost_fluid.hpp"
 #include "sph/boundary/wall_function.hpp"
 #include "sph/core/types.hpp"
 #include "sph/core/vec3.hpp"
