@@ -14,6 +14,20 @@
 
 #include <vector>
 
+// CGNS 3.0 uses plain enum names and int for index/size values.  CGNS 4.x
+// wraps enums in CGNS_ENUMV and uses cgsize_t.
+#ifdef CGNS_ENUMV
+#define SPH_CGNS_ENUM(name) CGNS_ENUMV(name)
+#else
+#define SPH_CGNS_ENUM(name) name
+#endif
+
+#if CGNS_VERSION < 3100
+using CgnsSize = int;
+#else
+using CgnsSize = cgsize_t;
+#endif
+
 namespace sph {
 namespace io {
 namespace detail {
@@ -81,7 +95,7 @@ void write_cgns(const std::string& path, const ParticleSet<Backend>& particles) 
     std::vector<double> vx(n), vy(n), vz(n);
     std::vector<double> rho(n), p(n);
     std::vector<int> mat(n);
-    std::vector<cgsize_t> connectivity(n);
+    std::vector<CgnsSize> connectivity(n);
 
     for (Size i = 0; i < n; ++i) {
         const Vec3 position_i = position[i];
@@ -95,7 +109,7 @@ void write_cgns(const std::string& path, const ParticleSet<Backend>& particles) 
         rho[i] = density[i];
         p[i] = pressure[i];
         mat[i] = static_cast<int>(material[i]);
-        connectivity[i] = static_cast<cgsize_t>(i + 1);
+        connectivity[i] = static_cast<CgnsSize>(i + 1);
     }
 
     detail::CgnsFile file(path);
@@ -108,72 +122,72 @@ void write_cgns(const std::string& path, const ParticleSet<Backend>& particles) 
     // element has one node and counts as one cell. A zero-particle set is
     // passed through as a zero-sized zone; CGNS versions that reject it will
     // report the exact reason through cg_get_error().
-    cgsize_t zone_size[3] = {
-        static_cast<cgsize_t>(n),
-        static_cast<cgsize_t>(n),
-        static_cast<cgsize_t>(0)
+    CgnsSize zone_size[3] = {
+        static_cast<CgnsSize>(n),
+        static_cast<CgnsSize>(n),
+        static_cast<CgnsSize>(0)
     };
 
     int zone = -1;
     detail::cgns_check(
-        cg_zone_write(fn, base, "Particles", zone_size, CGNS_ENUMV(Unstructured), &zone),
+        cg_zone_write(fn, base, "Particles", zone_size, SPH_CGNS_ENUM(Unstructured), &zone),
         "cg_zone_write");
 
     int coord = -1;
     const double zero = 0.0;
     detail::cgns_check(
-        cg_coord_write(fn, base, zone, CGNS_ENUMV(RealDouble), "CoordinateX",
+        cg_coord_write(fn, base, zone, SPH_CGNS_ENUM(RealDouble), "CoordinateX",
                        detail::data_or_dummy(x, zero), &coord),
         "cg_coord_write(CoordinateX)");
     detail::cgns_check(
-        cg_coord_write(fn, base, zone, CGNS_ENUMV(RealDouble), "CoordinateY",
+        cg_coord_write(fn, base, zone, SPH_CGNS_ENUM(RealDouble), "CoordinateY",
                        detail::data_or_dummy(y, zero), &coord),
         "cg_coord_write(CoordinateY)");
     detail::cgns_check(
-        cg_coord_write(fn, base, zone, CGNS_ENUMV(RealDouble), "CoordinateZ",
+        cg_coord_write(fn, base, zone, SPH_CGNS_ENUM(RealDouble), "CoordinateZ",
                        detail::data_or_dummy(z, zero), &coord),
         "cg_coord_write(CoordinateZ)");
 
     int section = -1;
-    const cgsize_t empty_connectivity = 0;
+    const CgnsSize empty_connectivity = 0;
     detail::cgns_check(
-        cg_section_write(fn, base, zone, "Particles", CGNS_ENUMV(NODE),
-                         static_cast<cgsize_t>(1), static_cast<cgsize_t>(n),
-                         static_cast<cgsize_t>(n),
+        cg_section_write(fn, base, zone, "Particles", SPH_CGNS_ENUM(NODE),
+                         static_cast<CgnsSize>(1), static_cast<CgnsSize>(n),
+                         static_cast<int>(n),
                          detail::data_or_dummy(connectivity, empty_connectivity),
                          &section),
         "cg_section_write");
 
     int solution = -1;
     detail::cgns_check(
-        cg_sol_write(fn, base, zone, "Solution", CGNS_ENUMV(Vertex), &solution),
+        cg_sol_write(fn, base, zone, "Solution", SPH_CGNS_ENUM(Vertex), &solution),
         "cg_sol_write");
 
     int field = -1;
     detail::cgns_check(
-        cg_field_write(fn, base, zone, solution, CGNS_ENUMV(RealDouble), "Density",
+        cg_field_write(fn, base, zone, solution, SPH_CGNS_ENUM(RealDouble), "Density",
                        detail::data_or_dummy(rho, zero), &field),
         "cg_field_write(Density)");
     detail::cgns_check(
-        cg_field_write(fn, base, zone, solution, CGNS_ENUMV(RealDouble), "Pressure",
+        cg_field_write(fn, base, zone, solution, SPH_CGNS_ENUM(RealDouble), "Pressure",
                        detail::data_or_dummy(p, zero), &field),
         "cg_field_write(Pressure)");
     detail::cgns_check(
-        cg_field_write(fn, base, zone, solution, CGNS_ENUMV(RealDouble), "VelocityX",
+        cg_field_write(fn, base, zone, solution, SPH_CGNS_ENUM(RealDouble), "VelocityX",
                        detail::data_or_dummy(vx, zero), &field),
         "cg_field_write(VelocityX)");
     detail::cgns_check(
-        cg_field_write(fn, base, zone, solution, CGNS_ENUMV(RealDouble), "VelocityY",
+        cg_field_write(fn, base, zone, solution, SPH_CGNS_ENUM(RealDouble), "VelocityY",
                        detail::data_or_dummy(vy, zero), &field),
         "cg_field_write(VelocityY)");
     detail::cgns_check(
-        cg_field_write(fn, base, zone, solution, CGNS_ENUMV(RealDouble), "VelocityZ",
+        cg_field_write(fn, base, zone, solution, SPH_CGNS_ENUM(RealDouble), "VelocityZ",
                        detail::data_or_dummy(vz, zero), &field),
         "cg_field_write(VelocityZ)");
 
     const int zero_material = 0;
     detail::cgns_check(
-        cg_field_write(fn, base, zone, solution, CGNS_ENUMV(Integer), "Material",
+        cg_field_write(fn, base, zone, solution, SPH_CGNS_ENUM(Integer), "Material",
                        detail::data_or_dummy(mat, zero_material), &field),
         "cg_field_write(Material)");
 

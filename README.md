@@ -10,7 +10,7 @@
 |------|----------|------|
 | 核心语言 | C++14 | Windows VS2017 / Linux GCC 9 基线 |
 | 性能可移植层 | Kokkos 4.0+（可选） | 统一 CPU/GPU 后端；核心不依赖 Kokkos |
-| 分布式并行 | MPI-3.1+（规划） | 大规模集群计算 |
+| 分布式并行 | MS-MPI（Windows）/ Open MPI 3.1（Linux） | 大规模集群计算 |
 | 多学科耦合 | preCICE 2.5+（规划） | 多物理场耦合与数据映射 |
 | 构建系统 | CMake 3.20+ | 跨平台构建 |
 | 后处理 | VTK / ParaView | 输出 legacy ASCII VTK |
@@ -234,7 +234,7 @@ cmake -S . -B build -DSPH_WITH_CGNS=ON
 
 如果依赖安装在工作区的 `.deps/<name>/install`，CMake 会自动找到它们；也可以用 `-DCMAKE_PREFIX_PATH=...` 或 `-DCGNS_ROOT=...` 指定其他位置。依赖不存在时，配置会给出提示并禁用对应功能，不会破坏串行构建。
 
-当前工作区已安装并验证 Kokkos 3.7.02 与 CGNS 4.5.2。Open MPI 不支持原生 Windows/MSVC，Windows 上应使用 MS-MPI，或改在 WSL2/Linux 下使用 Open MPI。
+当前工作区已安装并验证 Kokkos 3.7.02 与 CGNS 3.0.5。MPI 平台约定：Windows 使用 MS-MPI 10.1.x，Linux 使用 Open MPI 3.1.x。
 
 ### 运行
 
