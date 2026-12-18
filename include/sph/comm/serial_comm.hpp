@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstring>
+#include <stdexcept>
+
 #include "sph/comm/comm.hpp"
 
 namespace sph {
@@ -17,6 +20,20 @@ public:
     Real allreduce_max(Real value) const override { return value; }
 
     void bcast(Real&) const override {}
+
+    void send_recv(const void* send_data, int send_count, int dest,
+                   int send_tag, void* recv_data, int recv_count,
+                   int source, int recv_tag) const override {
+        (void)send_tag;
+        (void)recv_tag;
+        if (dest != 0 || source != 0) {
+            throw std::runtime_error("SerialComm cannot communicate with another rank");
+        }
+        const int count = send_count < recv_count ? send_count : recv_count;
+        if (count > 0) {
+            std::memmove(recv_data, send_data, static_cast<std::size_t>(count));
+        }
+    }
 };
 
 } // namespace comm

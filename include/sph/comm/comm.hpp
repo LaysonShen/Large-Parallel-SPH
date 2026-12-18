@@ -21,6 +21,13 @@ public:
 
     // Broadcast from rank 0.
     virtual void bcast(Real& value) const = 0;
+
+    // Blocking pairwise exchange of byte buffers. Counts are in bytes. This is
+    // the primitive used by halo exchange and particle migration; it maps to
+    // MPI_Sendrecv and avoids the deadlock of separate blocking sends.
+    virtual void send_recv(const void* send_data, int send_count, int dest,
+                           int send_tag, void* recv_data, int recv_count,
+                           int source, int recv_tag) const = 0;
 };
 
 } // namespace comm

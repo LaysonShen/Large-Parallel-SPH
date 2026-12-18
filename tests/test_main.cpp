@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "sph/comm/pairwise_exchange.hpp"
 #include "sph/sph.hpp"
 
 namespace test {
@@ -240,6 +241,13 @@ TEST(comm_serial_and_slab_decomposition) {
     const sph::comm::SlabDecomposition periodic(Real(0), Real(1), 4, true);
     CHECK(periodic.lower_neighbor(0) == 3);
     CHECK(periodic.upper_neighbor(3) == 0);
+
+    CHECK(sph::comm::slab_edge_phase(0, 1, 0));
+    CHECK(!sph::comm::slab_edge_phase(0, 1, 1));
+    CHECK(sph::comm::slab_edge_phase(1, 0, 0));
+    CHECK(sph::comm::slab_edge_phase(1, 2, 1));
+    CHECK(!sph::comm::slab_edge_phase(1, 2, 0));
+    CHECK(!sph::comm::slab_edge_phase(0, -1, 0));
 }
 TEST(scene_builds_in_1d_and_3d) {
     {
