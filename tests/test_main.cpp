@@ -297,6 +297,59 @@ TEST(sphere_obstacle_scene_builds) {
     CHECK(scene.particles.size() > 0);
     CHECK(scene.domain.extent().z > Real(0));
 }
+TEST(taylor_green_vortex_decay) {
+    const Real spacing = Real(0.05);
+    const Real h = Real(2) * spacing;
+    const Real rho0 = Real(1);
+    const sph::Domain domain(sph::Vec3(0, 0, 0), sph::Vec3(1, 1, 0),
+                             sph::Vec3i(1, 1, 0));
+    sph::physics::SphSolver<B>::Params params;
+    params.dimension = 2;
+    params.h = h;
+    params.rho0 = rho0;
+    params.c0 = Real(10);
+    params.gravity = sph::Vec3();
+    params.alpha = Real(0.1);
+    sph::physics::SphSolver<B> solver(domain, params);
+    sph::ParticleSet<B>& particles = solver.particles();
+
+    const int nx = 20;
+    const int ny = 20;
+    particles.resize(static_cast<sph::Size>(nx * ny));
+    const sph::Real pi = sph::Real(3.14159265358979323846);
+    for (int j = 0; j < ny; ++j) {
+        for (int i = 0; i < nx; ++i) {
+            const sph::Size index = static_cast<sph::Size>(j * nx + i);
+            const Real x = (static_cast<Real>(i) + Real(0.5)) * spacing;
+            const Real y = (static_cast<Real>(j) + Real(0.5)) * spacing;
+            particles.position[index] = sph::Vec3(x, y, 0);
+            particles.velocity[index] = sph::Vec3(
+                std::sin(Real(2) * pi * x) * std::cos(Real(2) * pi * y),
+                -std::cos(Real(2) * pi * x) * std::sin(Real(2) * pi * y), 0);
+            particles.mass[index] = rho0 * spacing * spacing;
+            particles.density[index] = rho0;
+            particles.pressure[index] = Real(0);
+            particles.material[index] = sph::material_fluid;
+        }
+    }
+
+    auto kinetic_energy = [&]() {
+        sph::backend::HostBuffer<B, sph::Vec3> velocity(
+            particles.velocity, false);
+        Real energy = Real(0);
+        for (sph::Size i = 0; i < particles.local_count; ++i) {
+            energy += particles.mass[i] * sph::norm2(velocity[i]);
+        }
+        return Real(0.5) * energy;
+    };
+
+    solver.reset_density();
+    const Real initial_energy = kinetic_energy();
+    for (int step = 0; step < 50; ++step) solver.step(Real(1e-4));
+    const Real final_energy = kinetic_energy();
+    CHECK(std::isfinite(final_energy));
+    CHECK(final_energy < initial_energy);
+}
 TEST(cylinder_flow_smoke_test) {
     std::istringstream in(
         "scene = cylinder_flow\n"

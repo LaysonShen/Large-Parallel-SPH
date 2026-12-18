@@ -46,7 +46,8 @@
 - [ ] 离散验证
   - [ ] 常数场、线性场重现。
   - [ ] 静水压力平衡。
-  - [ ] Taylor-Green 涡衰减阶数。
+  - [x] Taylor-Green 涡衰减 smoke（动能下降且保持有限）。
+  - [ ] Taylor-Green 涡衰减收敛阶数。
   - [ ] Poiseuille 流。
   - [ ] 2D 溃坝收敛性。
 
