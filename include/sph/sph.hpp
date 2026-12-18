@@ -52,6 +52,7 @@
 #include "sph/turbulence/rans_models.hpp"
 #include "sph/turbulence/smagorinsky.hpp"
 #include "sph/turbulence/statistics.hpp"
+#include "sph/validation/force_history.hpp"
 #include "sph/turbulence/turbulence_models.hpp"
 #include "sph/turbulence/wale.hpp"
 #include "sph/preprocess/geometry.hpp"

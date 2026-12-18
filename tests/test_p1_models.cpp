@@ -265,6 +265,27 @@ void test_dg2d() {
     check(std::log(coarse / fine) / std::log(Real(2)) > Real(1),
           "DG2D converges faster than first order");
 }
+void test_force_history() {
+    const Real pi = Real(3.14159265358979323846);
+    const Real frequency = Real(2);
+    sph::validation::ForceHistory history;
+    const Real dt = Real(0.001);
+    for (int i = 0; i < 5000; ++i) {
+        const Real time = static_cast<Real>(i) * dt;
+        history.add(time, Real(1) + Real(0.2) * std::sin(Real(6) * pi * time),
+                    std::sin(Real(2) * pi * frequency * time));
+    }
+    check(std::fabs(history.mean_drag() - Real(1)) < Real(0.02),
+          "force history averages drag");
+    check(std::fabs(history.rms_lift() - Real(1) / std::sqrt(Real(2))) <
+              Real(0.01),
+          "force history computes RMS lift");
+    check(std::fabs(history.dominant_period() - Real(1) / frequency) <
+              Real(0.01),
+          "force history estimates the lift period");
+    check(std::fabs(history.strouhal(Real(1), Real(1)) - frequency) < Real(0.05),
+          "force history converts period to Strouhal number");
+}
 void test_dg_sph_coupling() {
     using namespace sph::math;
     const Real pi = Real(3.14159265358979323846);
@@ -1154,6 +1175,7 @@ int main() {
     test_dg2d();
     test_dg2d_limiter();
     test_dg_sph_coupling();
+    test_force_history();
     test_wall_function_coupling();
     test_boundary_force();
     test_implicit_viscosity();
