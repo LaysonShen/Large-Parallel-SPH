@@ -566,8 +566,54 @@ TEST(naca0012_flow_scene_builds) {
         if (material[i] != sph::material_fluid) continue;
         CHECK(!sph::sim::detail::inside_naca0012(
             position[i], sph::Vec3(Real(0.2), Real(0), Real(0)),
-            Real(0.4), angle, Real(0)));
+            Real(0.4), -angle, Real(0)));
     }
+}
+TEST(naca0012_flow_force_smoke) {
+    std::istringstream in(
+        "scene = naca0012_flow\n"
+        "dimension = 2\n"
+        "spacing = 0.02\n"
+        "h = 0.04\n"
+        "rho0 = 1000\n"
+        "c0 = 20\n"
+        "alpha = 0.1\n"
+        "domain_min = -0.2 -0.3 0\n"
+        "domain_max = 1.0 0.3 0\n"
+        "chord = 0.4\n"
+        "angle_of_attack = 5\n"
+        "airfoil_leading_edge = 0.2 0 0\n"
+        "boundary_layers = 2\n"
+        "inflow_velocity = 1 0 0\n");
+    const sph::io::Config cfg = sph::io::Config::parse(in);
+    auto scene = sph::sim::make_scene<B>(cfg);
+    scene.params.kinematic_viscosity = Real(0.01);
+    sph::physics::SphSolver<B> solver(scene.domain, scene.params);
+    solver.particles() = scene.particles;
+    sph::boundary::BoundaryConditions boundaries;
+    boundaries.x_min = sph::boundary::FaceBoundary::inlet(
+        sph::Vec3(Real(1), Real(0), Real(0)));
+    boundaries.x_max = sph::boundary::FaceBoundary::outlet();
+    boundaries.y_min = sph::boundary::FaceBoundary::no_slip_wall();
+    boundaries.y_max = sph::boundary::FaceBoundary::no_slip_wall();
+    solver.set_boundary_conditions(boundaries);
+    solver.reset_density();
+    for (int step = 0; step < 100; ++step) solver.step(Real(1e-4));
+
+    const sph::physics::BoundaryRegion region(sph::Vec3(Real(0.4), Real(0), Real(0)),
+                                               Real(0.25));
+    const sph::physics::HydrodynamicForce force =
+        sph::physics::boundary_hydrodynamic_force<B>(
+            solver.particles(), solver.cells(), solver.domain(), scene.params.h,
+            2, scene.params.kinematic_viscosity,
+            sph::math::ViscosityScheme::Standard, region.center, nullptr, &region);
+    const Real cd = sph::physics::drag_coefficient(
+        force.force, scene.params.rho0, Real(1), Real(0.4));
+    const Real cl = sph::physics::lift_coefficient(
+        force.force, scene.params.rho0, Real(1), Real(0.4));
+    CHECK(std::isfinite(cd));
+    CHECK(std::isfinite(cl));
+    CHECK(cl >= Real(0));
 }
 TEST(cylinder_flow_smoke_test) {
     std::istringstream in(

@@ -329,6 +329,7 @@ Scene<Backend> make_naca0012_flow(const io::Config& cfg) {
     }
     const Real pi = Real(3.14159265358979323846);
     const Real angle = cfg.real("angle_of_attack", Real(5)) * pi / Real(180);
+    const Real rotation = -angle;
     const Vec3 leading_edge =
         cfg.vec3("airfoil_leading_edge", Vec3(Real(0.5), Real(0), Real(0)));
     const Vec3 lo = cfg.vec3("domain_min",
@@ -368,7 +369,7 @@ Scene<Backend> make_naca0012_flow(const io::Config& cfg) {
     std::vector<Vec3> profile = preprocess::naca0012_surface(
         std::max(8, cfg.integer("surface_points", 80)), chord);
     for (Size i = 0; i < profile.size(); ++i) {
-        profile[i] = detail::rotate_z(profile[i], angle) + leading_edge;
+        profile[i] = detail::rotate_z(profile[i], rotation) + leading_edge;
     }
     profile.push_back(profile.front());
     const std::vector<Vec3> profile_particles =
@@ -381,7 +382,7 @@ Scene<Backend> make_naca0012_flow(const io::Config& cfg) {
     for (Size i = 0; i < lattice.size(); ++i) {
         const Vec3 p = lattice[i];
         if (is_wall(p)) continue;
-        if (detail::inside_naca0012(p, leading_edge, chord, angle,
+        if (detail::inside_naca0012(p, leading_edge, chord, rotation,
                                     Real(0.75) * spacing)) {
             continue;
         }

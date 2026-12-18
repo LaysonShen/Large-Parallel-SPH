@@ -19,6 +19,17 @@ struct HydrodynamicForce {
 
     HydrodynamicForce() : force(), moment() {}
 };
+// Optional spherical selector for integrating the force on one obstacle
+// instead of every boundary particle in the domain.
+struct BoundaryRegion {
+    Vec3 center;
+    Real radius;
+    bool enabled;
+
+    BoundaryRegion() : center(), radius(0), enabled(false) {}
+    BoundaryRegion(const Vec3& center_, Real radius_)
+        : center(center_), radius(radius_), enabled(radius_ > 0) {}
+};
 
 // Total pressure and viscous force exerted by fluid particles on boundary
 // particles, plus the moment about `center`.  Only owned fluid particles
@@ -30,7 +41,8 @@ HydrodynamicForce boundary_hydrodynamic_force(
         Real h, int dimension, Real kinematic_viscosity,
         math::ViscosityScheme viscosity_scheme = math::ViscosityScheme::Standard,
         const Vec3& center = Vec3(),
-        const comm::Comm* communicator = nullptr) {
+        const comm::Comm* communicator = nullptr,
+        const BoundaryRegion* region = nullptr) {
     HydrodynamicForce total;
     const Size n = particles.local_count;
     if (n == 0) {
@@ -67,6 +79,11 @@ HydrodynamicForce boundary_hydrodynamic_force(
         host_cells.for_neighbors(i, pi, [&](Index jindex) {
             const Size j = static_cast<Size>(jindex);
             if (material[j] != material_boundary) return;
+            if (region && region->enabled) {
+                const Vec3 offset =
+                    domain.minimum_image(position[j] - region->center);
+                if (norm2(offset) > region->radius * region->radius) return;
+            }
             const Vec3 r = domain.minimum_image(pi - position[j]);
             const Real rn = norm(r);
             if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
