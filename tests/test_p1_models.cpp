@@ -1637,6 +1637,19 @@ void test_solver_integration() {
                   wale_solver.particles().density[i] > 0,
               "WALE solver density is positive and finite");
     }
+    params.turbulence_model =
+        sph::turbulence::TurbulenceModel::DynamicSmagorinsky;
+    params.dynamic_model.filter_width = params.h;
+    sph::physics::SphSolver<B> dynamic_solver(domain, params);
+    dynamic_solver.particles() = particles;
+    for (int step = 0; step < 3; ++step) dynamic_solver.step(Real(1e-5));
+    for (sph::Size i = 0; i < dynamic_solver.particles().local_count; ++i) {
+        check(finite(dynamic_solver.particles().velocity[i]),
+              "dynamic Smagorinsky solver velocity is finite");
+        check(std::isfinite(dynamic_solver.particles().density[i]) &&
+                  dynamic_solver.particles().density[i] > 0,
+              "dynamic Smagorinsky solver density is positive and finite");
+    }
 
     params.pressure_gradient_scheme =
         sph::math::PressureGradientScheme::Riemann;
@@ -1707,6 +1720,12 @@ void test_turbulence_models() {
           "WALE turbulence model parses");
     check(std::string(turbulence_model_name(TurbulenceModel::Wale)) == "wale",
           "WALE turbulence model name is stable");
+    check(parse_turbulence_model("dynamic-smagorinsky") ==
+              TurbulenceModel::DynamicSmagorinsky,
+          "dynamic Smagorinsky turbulence model parses");
+    check(std::string(turbulence_model_name(
+              TurbulenceModel::DynamicSmagorinsky)) == "dynamic-smagorinsky",
+          "dynamic Smagorinsky turbulence model name is stable");
 }
 
 void test_weno5() {

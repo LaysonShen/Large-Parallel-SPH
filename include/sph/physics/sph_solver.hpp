@@ -21,6 +21,7 @@
 #include "sph/physics/implicit_viscosity.hpp"
 #include "sph/physics/pressure_projection.hpp"
 #include "sph/turbulence/smagorinsky.hpp"
+#include "sph/turbulence/dynamic_smagorinsky.hpp"
 #include "sph/turbulence/turbulence_models.hpp"
 #include "sph/turbulence/wale.hpp"
 
@@ -57,6 +58,7 @@ public:
         bool les_enabled;
         turbulence::SmagorinskyModel les_model;
         turbulence::WaleModel wale_model;
+        turbulence::DynamicSmagorinskyModel dynamic_model;
         turbulence::TurbulenceModel turbulence_model;
         turbulence::SpalartAllmarasModel sa_model;
         turbulence::DdesModel ddes_model;
@@ -88,7 +90,7 @@ public:
               kinematic_viscosity(Real(0)),
               viscosity_scheme(math::ViscosityScheme::Standard),
               mls_correction(false),
-              les_enabled(false), les_model(), wale_model(),
+              les_enabled(false), les_model(), wale_model(), dynamic_model(),
               turbulence_model(turbulence::TurbulenceModel::Inviscid),
               sa_model(), ddes_model(), sa_nu_tilde(Real(0)),
               sa_wall_distance(Real(1)), turbulence_transport(false),
@@ -368,6 +370,8 @@ private:
         const bool mls_correction = params_.mls_correction;
         const turbulence::SmagorinskyModel les_model = params_.les_model;
         const turbulence::WaleModel wale_model = params_.wale_model;
+        const turbulence::DynamicSmagorinskyModel dynamic_model =
+            params_.dynamic_model;
         const turbulence::TurbulenceModel turbulence_model =
             params_.turbulence_model;
         const turbulence::SpalartAllmarasModel sa_model = params_.sa_model;
@@ -400,6 +404,8 @@ private:
             const bool needs_gradient =
                 les_enabled ||
                 turbulence_model == turbulence::TurbulenceModel::Smagorinsky ||
+                turbulence_model ==
+                    turbulence::TurbulenceModel::DynamicSmagorinsky ||
                 turbulence_model == turbulence::TurbulenceModel::Wale ||
                 turbulence_model == turbulence::TurbulenceModel::SpalartAllmaras ||
                 turbulence_model == turbulence::TurbulenceModel::Ddes ||
@@ -443,6 +449,44 @@ private:
                 } else if (turbulence_model ==
                            turbulence::TurbulenceModel::Wale) {
                     nu_t = wale_model.turbulent_viscosity(gradient);
+                } else if (turbulence_model ==
+                           turbulence::TurbulenceModel::DynamicSmagorinsky) {
+                    Vec3 filtered_velocity;
+                    Mat3 filtered_outer;
+                    Real weight_sum = Real(0);
+                    cells.for_neighbors(i, pi, [&](Index j) {
+                        const Size jj = Size(j);
+                        const Vec3 r = domain.minimum_image(pi - pos(jj));
+                        const Real rn = norm(r);
+                        if (rn >= kernel.support_radius()) return;
+                        const Real rhoj = density(jj) > rho_floor
+                                              ? density(jj)
+                                              : rho_floor;
+                        const Real weight =
+                            (mass(jj) / rhoj) * kernel.value(rn);
+                        filtered_velocity += weight * vel(jj);
+                        filtered_outer +=
+                            Mat3::outer(vel(jj), vel(jj)) * weight;
+                        weight_sum += weight;
+                    });
+                    if (weight_sum > Real(0)) {
+                        const Real inv_weight = Real(1) / weight_sum;
+                        filtered_velocity *= inv_weight;
+                        filtered_outer = filtered_outer * inv_weight;
+                    }
+                    const Mat3 resolved_outer =
+                        Mat3::outer(filtered_velocity, filtered_velocity);
+                    Real leonard[3][3];
+                    for (int a = 0; a < 3; ++a) {
+                        for (int b = 0; b < 3; ++b) {
+                            leonard[a][b] = filtered_outer.m[a][b] -
+                                            resolved_outer.m[a][b];
+                        }
+                    }
+                    const Real coefficient = dynamic_model.coefficient(
+                        leonard, gradient, gradient);
+                    nu_t = dynamic_model.turbulent_viscosity(gradient,
+                                                            coefficient);
                 } else if (turbulence_model ==
                            turbulence::TurbulenceModel::SpalartAllmaras) {
                     nu_t = sa_model.eddy_viscosity(sa_nu_tilde);

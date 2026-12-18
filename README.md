@@ -171,7 +171,8 @@ max = 0.35 0.45 0
 | `smagorinsky_filter` | real | `h` | LES 过滤尺度 |
 | `wale_cw` | real | `0.325` | WALE 模型系数 |
 | `wale_filter` | real | `h` | WALE 过滤尺度 |
-| `turbulence_model` | string | `inviscid` | `inviscid`、`smagorinsky`、`wale`、`sa`、`ddes`、`k-epsilon`、`k-omega`；`les=true` 等价于 Smagorinsky |
+| `dynamic_filter` | real | `h` | Dynamic Smagorinsky 过滤尺度 |
+| `turbulence_model` | string | `inviscid` | `inviscid`、`smagorinsky`、`dynamic-smagorinsky`、`wale`、`sa`、`ddes`、`k-epsilon`、`k-omega`；`les=true` 等价于 Smagorinsky |
 | `molecular_viscosity` | real | `1e-5` | SA/DDES 分子粘性 |
 | `sa_nu_tilde` | real | `0` | SA/DDES 工作变量 |
 | `sa_wall_distance` | real | `h` | SA/DDES 壁面距离 |
