@@ -69,6 +69,7 @@ int run(const std::string& path) {
         cfg.real("kinematic_viscosity", sph::Real(0));
     scene.params.viscosity_scheme = sph::math::parse_viscosity_scheme(
         cfg.string("viscosity_scheme", "standard"));
+    scene.params.mls_correction = cfg.boolean("mls_correction", false);
     scene.params.les_enabled = cfg.boolean("les", false);
     scene.params.les_model = sph::turbulence::SmagorinskyModel(
         cfg.real("smagorinsky_cs", sph::Real(0.1)),

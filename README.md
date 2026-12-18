@@ -158,6 +158,7 @@ max = 0.35 0.45 0
 | `pressure_gradient_scheme` | string | `symmetric` | `symmetric` 或 `monaghan` |
 | `kinematic_viscosity` | real | `0` | 分子运动粘度 |
 | `viscosity_scheme` | string | `standard` | `standard`、`brookshaw` 或 `morris` |
+| `mls_correction` | bool | `false` | 启用 MLS 一阶核梯度修正 |
 | `les` | bool | `false` | 启用 Smagorinsky LES 粘性 |
 | `smagorinsky_cs` | real | `0.1` | Smagorinsky 系数 |
 | `smagorinsky_filter` | real | `h` | LES 过滤尺度 |

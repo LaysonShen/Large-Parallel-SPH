@@ -23,7 +23,8 @@
   - [x] 密度： summation density、continuity density、混合形式。
   - [ ] 压力梯度： symmetric、Monaghan、Riemann/低耗散形式。
   - [x] 粘性/Laplacian： standard、Brookshaw、Morris。
-  - [ ] 核梯度修正： zeroth/first-order correction、MLS/CSPM。
+  - [x] MLS 一阶核梯度修正。
+  - [ ] zeroth/first-order correction 统一封装、CSPM。
   - [x] WENO5 单侧重构工具（`include/sph/math/weno.hpp`）。
   - [x] 1D DG 标量对流原型（`include/sph/math/dg1d.hpp`，p=0/1）。
   - [x] 通量限制器：Minmod、Superbee、van Leer、MC、Osher、Koren、van Albada，并接入 DG 斜率限制。
@@ -108,7 +109,7 @@
 - [ ] `include/sph/turbulence/les.hpp`
   - [x] Smagorinsky（LES 粘性已接入动量方程的等效人工粘性）。
   - [x] WALE。
-  - [ ] Dynamic Smagorinsky（后续）。
+  - [x] Dynamic Smagorinsky 系数与涡粘切片。
   - [ ] 过滤尺度与 SPH 支撑半径的关系。
 - [ ] `include/sph/turbulence/rans.hpp`
   - [x] Spalart-Allmaras 涡粘与源项切片。

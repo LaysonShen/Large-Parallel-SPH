@@ -109,6 +109,41 @@ void test_smagorinsky() {
           "solid-body rotation has zero turbulent viscosity");
 }
 
+void test_dynamic_smagorinsky() {
+    using namespace sph::turbulence;
+    DynamicSmagorinskyModel model;
+    model.filter_width = Real(0.1);
+    sph::Real gradient[3][3] = {{0, 1, 0}, {0, 0, 0}, {0, 0, 0}};
+    sph::Real filtered[3][3] = {{0, 0.2, 0}, {0, 0, 0}, {0, 0, 0}};
+    sph::Real leonard[3][3] = {{0, 1, 0}, {1, 0, 0}, {0, 0, 0}};
+    const Real coefficient =
+        model.coefficient(leonard, gradient, filtered);
+    check(coefficient >= Real(0) && coefficient <= Real(0.2),
+          "dynamic Smagorinsky coefficient is bounded");
+    check(coefficient > Real(0),
+          "dynamic Smagorinsky coefficient is positive when L aligns with M");
+    check(model.turbulent_viscosity(gradient, coefficient) > Real(0),
+          "dynamic Smagorinsky viscosity is positive for shear");
+    sph::Real zero[3][3] = {};
+    check(model.coefficient(zero, gradient, filtered) == Real(0),
+          "dynamic Smagorinsky vanishes without Leonard stress");
+}
+void test_mat3() {
+    sph::Mat3 diagonal;
+    diagonal(0, 0) = Real(2);
+    diagonal(1, 1) = Real(4);
+    diagonal(2, 2) = Real(8);
+    const sph::Mat3 inverse = diagonal.inverse();
+    const sph::Mat3 identity = diagonal * inverse;
+    check(std::fabs(identity(0, 0) - Real(1)) < Real(1e-12),
+          "Mat3 inverse recovers the identity");
+    check(std::fabs(identity(1, 1) - Real(1)) < Real(1e-12),
+          "Mat3 inverse is correct on the diagonal");
+    const sph::Mat3 outer =
+        sph::Mat3::outer(sph::Vec3(1, 2, 3), sph::Vec3(4, 5, 6));
+    check(std::fabs(outer(0, 1) - Real(5)) < Real(1e-12),
+          "Mat3 outer product is correct");
+}
 void test_viscosity_schemes() {
     using namespace sph::math;
     const Vec3 r(Real(0.1), Real(0), Real(0));
@@ -392,6 +427,7 @@ void test_solver_integration() {
     params.pressure_gradient_scheme = sph::math::PressureGradientScheme::Monaghan;
     params.les_enabled = true;
     params.les_model = sph::turbulence::SmagorinskyModel(Real(0.1), params.h);
+    params.mls_correction = true;
 
     sph::physics::SphSolver<B> solver(domain, params);
     sph::ParticleSet<B>& particles = solver.particles();
@@ -572,6 +608,8 @@ int main() {
     test_weno5();
     test_flux_limiters();
     test_more_limiters();
+    test_mat3();
+    test_dynamic_smagorinsky();
     test_viscosity_schemes();
     test_more_fluxes();
     test_wale();

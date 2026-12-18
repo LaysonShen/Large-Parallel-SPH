@@ -6,6 +6,7 @@
 #include "sph/boundary/boundary_conditions.hpp"
 #include "sph/core/domain.hpp"
 #include "sph/core/macros.hpp"
+#include "sph/core/mat3.hpp"
 #include "sph/core/types.hpp"
 #include "sph/comm/comm.hpp"
 #include "sph/core/vec3.hpp"
@@ -46,6 +47,7 @@ public:
         math::PressureGradientScheme pressure_gradient_scheme;
         Real kinematic_viscosity;
         math::ViscosityScheme viscosity_scheme;
+        bool mls_correction;
         bool les_enabled;
         turbulence::SmagorinskyModel les_model;
         turbulence::TurbulenceModel turbulence_model;
@@ -62,6 +64,7 @@ public:
               pressure_gradient_scheme(math::PressureGradientScheme::Symmetric),
               kinematic_viscosity(Real(0)),
               viscosity_scheme(math::ViscosityScheme::Standard),
+              mls_correction(false),
               les_enabled(false), les_model(),
               turbulence_model(turbulence::TurbulenceModel::Inviscid),
               sa_model(), ddes_model(), sa_nu_tilde(Real(0)),
@@ -267,6 +270,7 @@ private:
         const bool les_enabled = params_.les_enabled;
         const Real kinematic_viscosity = params_.kinematic_viscosity;
         const math::ViscosityScheme viscosity_scheme = params_.viscosity_scheme;
+        const bool mls_correction = params_.mls_correction;
         const turbulence::SmagorinskyModel les_model = params_.les_model;
         const turbulence::TurbulenceModel turbulence_model =
             params_.turbulence_model;
@@ -338,13 +342,29 @@ private:
                 alpha_eff += Real(2) * nu_t / (c0 * h);
             }
 
+            Mat3 correction = Mat3::identity();
+            if (mls_correction) {
+                Mat3 matrix;
+                cells.for_neighbors(i, pi, [&](Index j) {
+                    const Size jj = Size(j);
+                    const Vec3 r = domain.minimum_image(pi - pos(jj));
+                    const Real rn = norm(r);
+                    if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
+                    const Real rhoj = density(jj) > rho_floor ? density(jj) : rho_floor;
+                    matrix += Mat3::outer(r, kernel.gradient(r)) *
+                              (-(mass(jj) / rhoj));
+                });
+                correction = matrix.inverse();
+            }
+
             cells.for_neighbors(i, pi, [&](Index j) {
                 const Size jj = Size(j);
                 const Vec3 r = domain.minimum_image(pi - pos(jj));
                 const Real rn = norm(r);
                 if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
 
-                const Vec3 grad = kernel.gradient(r);
+                const Vec3 raw_grad = kernel.gradient(r);
+                const Vec3 grad = mls_correction ? correction * raw_grad : raw_grad;
                 const Real rhoj = density(jj) > rho_floor ? density(jj) : rho_floor;
                 const Real pj = pressure(jj);
 
