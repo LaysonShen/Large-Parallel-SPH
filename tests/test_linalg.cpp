@@ -143,6 +143,15 @@ void test_nonsymmetric_bicgstab() {
     check(sph::linalg::residual_norm(matrix, ilu_solution, rhs) <
               sph::Real(1e-8),
           "ILU-preconditioned BiCGSTAB residual is small");
+
+    std::vector<sph::Real> ssor_solution;
+    const sph::linalg::SolverResult ssor = sph::linalg::solve_sparse(
+        matrix, rhs, ssor_solution, sph::linalg::SolverKind::BiCGSTAB,
+        sph::linalg::PreconditionerKind::Ssor, options);
+    check(ssor.converged, "SSOR-preconditioned BiCGSTAB converged");
+    check(sph::linalg::residual_norm(matrix, ssor_solution, rhs) <
+              sph::Real(1e-8),
+          "SSOR-preconditioned BiCGSTAB residual is small");
 }
 
 void test_ssor_smoother() {

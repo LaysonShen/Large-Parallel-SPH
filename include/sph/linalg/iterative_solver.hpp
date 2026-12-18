@@ -22,6 +22,7 @@ enum class SolverKind {
 
 enum class PreconditionerKind {
     Jacobi,
+    Ssor,
     Ilu
 };
 
@@ -86,8 +87,14 @@ SolverResult run(Solver& solver, const Eigen::SparseMatrix<Real>& matrix,
 // Symmetric successive over-relaxation smoother/preconditioner.
 class SsorSmoother {
 public:
+    typedef int StorageIndex;
+    enum {
+        ColsAtCompileTime = Eigen::Dynamic,
+        MaxColsAtCompileTime = Eigen::Dynamic
+    };
+
     explicit SsorSmoother(Real omega = Real(1))
-        : omega_(omega) {
+        : omega_(omega), initialized_(false) {
         if (!(omega_ > Real(0) && omega_ < Real(2))) {
             throw std::invalid_argument("SSOR omega must be in (0, 2)");
         }
@@ -130,6 +137,27 @@ public:
         lower_.setFromTriplets(lower.begin(), lower.end());
         upper_.setFromTriplets(upper.begin(), upper.end());
         scaled_diagonal_ = diagonal_ / omega_;
+        initialized_ = true;
+    }
+
+    Eigen::Index rows() const { return lower_.rows(); }
+    Eigen::Index cols() const { return lower_.cols(); }
+    Eigen::ComputationInfo info() const {
+        return initialized_ ? Eigen::Success : Eigen::NumericalIssue;
+    }
+
+    template <typename Rhs>
+    const Eigen::Solve<SsorSmoother, Rhs> solve(
+            const Eigen::MatrixBase<Rhs>& rhs) const {
+        return Eigen::Solve<SsorSmoother, Rhs>(*this, rhs.derived());
+    }
+
+    template <class Rhs, class Dest>
+    void _solve_impl(const Rhs& rhs, Dest& dest) const {
+        Eigen::VectorXd y =
+            lower_.triangularView<Eigen::Lower>().solve(rhs);
+        y = scaled_diagonal_.cwiseProduct(y);
+        dest = upper_.triangularView<Eigen::Upper>().solve(y);
     }
 
     std::vector<Real> apply(const std::vector<Real>& rhs) const {
@@ -138,11 +166,8 @@ public:
         }
         const Eigen::Map<const Eigen::VectorXd> b(
             rhs.data(), static_cast<Eigen::Index>(rhs.size()));
-        Eigen::VectorXd y =
-            lower_.triangularView<Eigen::Lower>().solve(b);
-        y = scaled_diagonal_.cwiseProduct(y);
-        Eigen::VectorXd x =
-            upper_.triangularView<Eigen::Upper>().solve(y);
+        Eigen::VectorXd x;
+        _solve_impl(b, x);
         return std::vector<Real>(x.data(), x.data() + x.size());
     }
 
@@ -152,6 +177,7 @@ private:
     Eigen::SparseMatrix<Real> upper_;
     Eigen::VectorXd diagonal_;
     Eigen::VectorXd scaled_diagonal_;
+    bool initialized_;
 };
 
 inline SolverResult solve_sparse(
@@ -183,6 +209,11 @@ inline SolverResult solve_sparse(
                 Eigen::SparseMatrix<Real>,
                 Eigen::DiagonalPreconditioner<Real> > solver;
             result = detail::run(solver, matrix, b, x, options);
+        } else if (preconditioner == PreconditionerKind::Ssor) {
+            Eigen::BiCGSTAB<
+                Eigen::SparseMatrix<Real>,
+                SsorSmoother> solver;
+            result = detail::run(solver, matrix, b, x, options);
         } else {
             Eigen::BiCGSTAB<
                 Eigen::SparseMatrix<Real>,
@@ -194,6 +225,12 @@ inline SolverResult solve_sparse(
             Eigen::GMRES<
                 Eigen::SparseMatrix<Real>,
                 Eigen::DiagonalPreconditioner<Real> > solver;
+            solver.set_restart(50);
+            result = detail::run(solver, matrix, b, x, options);
+        } else if (preconditioner == PreconditionerKind::Ssor) {
+            Eigen::GMRES<
+                Eigen::SparseMatrix<Real>,
+                SsorSmoother> solver;
             solver.set_restart(50);
             result = detail::run(solver, matrix, b, x, options);
         } else {
