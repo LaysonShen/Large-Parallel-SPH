@@ -83,6 +83,20 @@ public:
 
     void advance(Real dt) { field_.step(dt); }
 
+    // Deposit, advance over the requested time and interpolate back at the
+    // same particle positions.
+    std::vector<Real> advect(const std::vector<Vec3>& positions,
+                            const std::vector<Real>& values, Real dt,
+                            int substeps = 1) {
+        if (substeps < 1) {
+            throw std::invalid_argument("DG/SPH advect needs at least one substep");
+        }
+        deposit(positions, values);
+        const Real step = dt / static_cast<Real>(substeps);
+        for (int i = 0; i < substeps; ++i) advance(step);
+        return interpolate(positions);
+    }
+
     void limit(FluxLimiter limiter) { field_.limit(limiter); }
 
     std::vector<Real> interpolate(const std::vector<Vec3>& positions) const {

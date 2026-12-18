@@ -434,6 +434,34 @@ void test_dg_sph_coupling() {
     }
     check(constant_error < Real(1e-12),
           "DG/SPH coupling preserves a constant advected field");
+
+    DgSphCoupler periodic(32, 32, Real(1) / Real(32), Real(1) / Real(32),
+                          sph::Vec3(1, 0, 0), 1);
+    std::vector<Vec3> samples;
+    std::vector<Real> gaussian;
+    for (int j = 0; j < periodic.field().ny(); ++j) {
+        for (int i = 0; i < periodic.field().nx(); ++i) {
+            const Real x = (static_cast<Real>(i) + Real(0.5)) *
+                           periodic.field().dx();
+            const Real y = (static_cast<Real>(j) + Real(0.5)) *
+                           periodic.field().dy();
+            samples.push_back(Vec3(x, y, 0));
+            gaussian.push_back(std::exp(-((x - Real(0.5)) * (x - Real(0.5)) +
+                                          (y - Real(0.5)) * (y - Real(0.5))) /
+                                        Real(0.02)));
+        }
+    }
+    const std::vector<Real> advected =
+        periodic.advect(samples, gaussian, Real(1), 200);
+    Real l2 = Real(0);
+    Real reference = Real(0);
+    for (sph::Size i = 0; i < gaussian.size(); ++i) {
+        const Real difference = advected[i] - gaussian[i];
+        l2 += difference * difference;
+        reference += gaussian[i] * gaussian[i];
+    }
+    check(std::sqrt(l2 / reference) < Real(0.1),
+          "DG/SPH coupling advects a smooth field around one period");
 }
 void test_dg2d_limiter() {
     using namespace sph::math;
