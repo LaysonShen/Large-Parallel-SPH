@@ -265,6 +265,41 @@ void test_dg2d() {
     check(std::log(coarse / fine) / std::log(Real(2)) > Real(1),
           "DG2D converges faster than first order");
 }
+void test_boundary_force() {
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0),
+                             sph::Vec3i(0, 0, 0));
+    sph::ParticleSet<B> particles;
+    particles.resize(2);
+    particles.position[0] = Vec3(Real(0.45), Real(0.5), 0);
+    particles.velocity[0] = Vec3();
+    particles.mass[0] = Real(1);
+    particles.density[0] = Real(1);
+    particles.pressure[0] = Real(1);
+    particles.material[0] = sph::material_fluid;
+    particles.position[1] = Vec3(Real(0.55), Real(0.5), 0);
+    particles.velocity[1] = Vec3();
+    particles.mass[1] = Real(1);
+    particles.density[1] = Real(1);
+    particles.pressure[1] = Real(0);
+    particles.material[1] = sph::material_boundary;
+
+    sph::neighbor::CellList<B> cells;
+    cells.build(particles.position, particles.size(), domain, Real(0.2));
+    const sph::physics::HydrodynamicForce force =
+        sph::physics::boundary_hydrodynamic_force(
+            particles, cells, domain, Real(0.2), 2, Real(0),
+            sph::math::ViscosityScheme::Standard, Vec3(Real(0.55), Real(0.5), 0));
+    check(force.force.x > Real(0),
+          "pressure pushes the boundary away from the fluid");
+    check(std::fabs(force.force.y) < Real(1e-12),
+          "symmetric pair has no transverse force");
+    check(std::fabs(force.moment.z) < Real(1e-12),
+          "force through the center has zero moment");
+    check(std::fabs(sph::physics::drag_coefficient(
+                        Vec3(Real(10), 0, 0), Real(1), Real(2), Real(5)) -
+                    Real(1)) < Real(1e-12),
+          "drag coefficient uses the standard normalization");
+}
 void test_implicit_viscosity() {
     const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 0, 0),
                              sph::Vec3i(1, 0, 0));
@@ -1060,6 +1095,7 @@ int main() {
     test_spatial_operators();
     test_dg2d();
     test_wall_function_coupling();
+    test_boundary_force();
     test_implicit_viscosity();
     test_turbulence_transport();
     test_hydrostatic_balance();

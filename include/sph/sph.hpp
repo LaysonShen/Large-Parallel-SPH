@@ -43,6 +43,7 @@
 #include "sph/math/weno.hpp"
 #include "sph/neighbor/cell_list.hpp"
 #include "sph/physics/eos.hpp"
+#include "sph/physics/forces.hpp"
 #include "sph/physics/implicit_viscosity.hpp"
 #include "sph/physics/sph_solver.hpp"
 #include "sph/time/integrators.hpp"
