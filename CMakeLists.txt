@@ -196,6 +196,11 @@ if(SPH_BUILD_TESTS)
         add_executable(sph-linalg-tests tests/test_linalg.cpp)
         target_link_libraries(sph-linalg-tests PRIVATE sph_core)
         add_test(NAME sph-linalg-tests COMMAND sph-linalg-tests)
+
+        add_executable(sph-distributed-linalg-tests tests/test_distributed_linalg.cpp)
+        target_include_directories(sph-distributed-linalg-tests PRIVATE tests/support)
+        target_link_libraries(sph-distributed-linalg-tests PRIVATE sph_core Threads::Threads)
+        add_test(NAME sph-distributed-linalg-tests COMMAND sph-distributed-linalg-tests)
     endif()
 
     add_executable(sph-p1-model-tests tests/test_p1_models.cpp)
