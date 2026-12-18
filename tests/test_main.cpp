@@ -457,6 +457,7 @@ TEST(poiseuille_flow_profile) {
     params.gravity = sph::Vec3(gravity, 0, 0);
     params.alpha = Real(0);
     params.kinematic_viscosity = viscosity;
+    params.viscosity_scheme = sph::math::ViscosityScheme::Morris;
     sph::physics::SphSolver<B> solver(domain, params);
     sph::boundary::BoundaryConditions boundaries;
     boundaries.y_min = sph::boundary::FaceBoundary::no_slip_wall();
@@ -524,13 +525,12 @@ TEST(poiseuille_flow_profile) {
     CHECK(std::fabs(mean_u[2] - mean_u[static_cast<std::size_t>(ny - 3)]) <
           Real(1e-6));
     CHECK(mean_u[2] > mean_u[1] && mean_u[1] > mean_u[0]);
-    // At this resolution the SPH viscous operator under-predicts the input
-    // viscosity; keep the effective value in a broad physical range until a
-    // resolution study closes the quantitative gap.
+    // The Morris operator is the physically consistent Laplacian form; at this
+    // resolution its effective viscosity is within a factor of two of input.
     const Real effective_viscosity =
         gravity * channel_height * channel_height / (Real(8) * peak);
-    CHECK(effective_viscosity > Real(0));
-    CHECK(effective_viscosity < viscosity * Real(10));
+    CHECK(effective_viscosity > viscosity * Real(0.5));
+    CHECK(effective_viscosity < viscosity * Real(2));
 }
 TEST(naca0012_flow_scene_builds) {
     std::istringstream in(
