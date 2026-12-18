@@ -230,11 +230,14 @@ cmake -S . -B build -DSPH_WITH_MPI=ON
 
 # CGNS 输出
 cmake -S . -B build -DSPH_WITH_CGNS=ON
+
+# Eigen 稀疏线性代数（默认 ON；找不到时自动禁用）
+cmake -S . -B build -DSPH_WITH_EIGEN=ON
 ```
 
 如果依赖安装在工作区的 `.deps/<name>/install`，CMake 会自动找到它们；也可以用 `-DCMAKE_PREFIX_PATH=...` 或 `-DCGNS_ROOT=...` 指定其他位置。依赖不存在时，配置会给出提示并禁用对应功能，不会破坏串行构建。
 
-当前工作区已安装并验证 Kokkos 3.7.02 与 CGNS 3.0.5。MPI 平台约定：Windows 使用 MS-MPI 10.1.x，Linux 使用 Open MPI 3.1.x。
+当前工作区已验证 Kokkos 3.7.02、CGNS 3.0.5、Eigen 3.4 和 Windows MS-MPI。MPI 平台约定：Windows 使用 MS-MPI 10.1.x，Linux 使用 Open MPI 3.1.x。
 
 ### 运行
 

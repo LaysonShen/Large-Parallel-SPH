@@ -71,7 +71,7 @@
   - [ ] GMRES(m)（一般非对称，作为后备）。
   - [ ] 收敛准则：相对残差、绝对残差、最大迭代数。
 - [ ] `include/sph/linalg/preconditioner.hpp`
-  - [ ] Jacobi。
+  - [x] Jacobi（Eigen `DiagonalPreconditioner`）。
   - [ ] SSOR。
   - [ ] ILU(0)。
   - [ ] AMG（可选，后续接入外部库或自研 simple AMG）。
