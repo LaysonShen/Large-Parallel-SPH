@@ -31,6 +31,7 @@
   - [x] HLLC、HLL、Rusanov、Roe Riemann 求解器；HLLC + MUSCL 的 Sod 激波管测试。
   - [x] WENO5 + HLLC/HLL/Rusanov/Roe 一维 Euler 有限体积求解器（SSP-RK2、周期/透射边界、Sod 守恒/正性/锐度验证）。
   - [x] DG 2D 笛卡尔网格标量对流原型（p=0/1，周期边界，SSP-RK2）。
+  - [x] 2D Euler 方向分裂原型（复用 1D WENO/HLLC；y 均匀数据与 1D 解逐点一致）。
   - [ ] DG 与 SPH 后端耦合（二维 DG 限制器、粒子/DG 传递、推进封装与高斯场整周期验证已完成；尚未接入 SphSolver 主循环）。
 - [x] `include/sph/math/kernel.hpp` 扩展
   - [x] Wendland C2/C4/C6（模板选择，归一化数值积分）。

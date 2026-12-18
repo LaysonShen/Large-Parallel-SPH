@@ -639,6 +639,58 @@ void test_euler1d_weno_hllc() {
     check(open_tube.primitive(190).density < Real(0.2),
           "transmissive boundary leaves the far downstream state undisturbed");
 }
+void test_euler2d_directional_split() {
+    using namespace sph::math;
+    const int nx = 100;
+    const int ny = 16;
+    const Real gamma = Real(1.4);
+    const Real dt = Real(1e-3);
+    Euler2dSolver grid(nx, ny, Real(1), Real(0.16), gamma, EulerFlux::Hllc,
+                       EulerBoundary::Transmissive);
+    Euler1dSolver reference(nx, Real(1), gamma, EulerFlux::Hllc,
+                            EulerBoundary::Transmissive);
+    for (int i = 0; i < nx; ++i) {
+        const Real x = (static_cast<Real>(i) + Real(0.5)) * grid.dx();
+        PrimitiveState2D state2d;
+        PrimitiveState state1d;
+        if (x < Real(0.5)) {
+            state2d.density = state1d.density = Real(1);
+            state2d.velocity_x = state1d.velocity = Real(0);
+            state2d.velocity_y = Real(0);
+            state2d.pressure = state1d.pressure = Real(1);
+        } else {
+            state2d.density = state1d.density = Real(0.125);
+            state2d.velocity_x = state1d.velocity = Real(0);
+            state2d.velocity_y = Real(0);
+            state2d.pressure = state1d.pressure = Real(0.1);
+        }
+        for (int j = 0; j < ny; ++j) grid.set_primitive(i, j, state2d);
+        reference.set_primitive(i, state1d);
+    }
+    for (int step = 0; step < 100; ++step) {
+        grid.step(dt, true);
+        reference.step(dt, true);
+    }
+    bool matches = true;
+    bool transverse_stays_zero = true;
+    for (int i = 0; i < nx; ++i) {
+        const PrimitiveState2D two = grid.primitive(i, ny / 2);
+        const PrimitiveState one = reference.primitive(i);
+        matches = matches &&
+                  std::fabs(two.density - one.density) < Real(1e-12) &&
+                  std::fabs(two.velocity_x - one.velocity) < Real(1e-12) &&
+                  std::fabs(two.pressure - one.pressure) < Real(1e-12);
+        for (int j = 0; j < ny; ++j) {
+            transverse_stays_zero =
+                transverse_stays_zero &&
+                std::fabs(grid.primitive(i, j).velocity_y) < Real(1e-12);
+        }
+    }
+    check(matches,
+          "2D directional splitting matches the 1D solver on y-uniform data");
+    check(transverse_stays_zero,
+          "2D directional splitting keeps transverse velocity zero");
+}
 void test_density_diffusion() {
     const Real h = Real(0.1);
     const sph::math::CubicSpline kernel(h, 1);
@@ -1509,6 +1561,7 @@ int main() {
     test_wall_function_coupling();
     test_density_diffusion();
     test_euler1d_weno_hllc();
+    test_euler2d_directional_split();
     test_boundary_force();
     test_implicit_viscosity();
     test_turbulence_transport();
