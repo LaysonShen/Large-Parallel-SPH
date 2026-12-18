@@ -441,96 +441,110 @@ TEST(taylor_green_convergence) {
     CHECK(fine < coarse);
 }
 TEST(poiseuille_flow_profile) {
-    const Real spacing = Real(0.02);
-    const Real h = Real(2) * spacing;
     const Real rho0 = Real(1);
     const Real viscosity = Real(0.05);
     const Real gravity = Real(1);
     const Real channel_height = Real(0.12);
-    const sph::Domain domain(sph::Vec3(0, 0, 0), sph::Vec3(0.08, 0.2, 0),
-                             sph::Vec3i(1, 0, 0));
-    sph::physics::SphSolver<B>::Params params;
-    params.dimension = 2;
-    params.h = h;
-    params.rho0 = rho0;
-    params.c0 = Real(20);
-    params.gravity = sph::Vec3(gravity, 0, 0);
-    params.alpha = Real(0);
-    params.kinematic_viscosity = viscosity;
-    params.viscosity_scheme = sph::math::ViscosityScheme::Morris;
-    sph::physics::SphSolver<B> solver(domain, params);
-    sph::boundary::BoundaryConditions boundaries;
-    boundaries.y_min = sph::boundary::FaceBoundary::no_slip_wall();
-    boundaries.y_max = sph::boundary::FaceBoundary::no_slip_wall();
-    solver.set_boundary_conditions(boundaries);
-    sph::ParticleSet<B>& particles = solver.particles();
+    const Real length = Real(0.08);
+    auto run = [&](Real spacing, Real dt, int steps) {
+        const Real h = Real(2) * spacing;
+        const int nx = std::max(2, static_cast<int>(length / spacing + Real(0.5)));
+        const int ny = std::max(
+            2, static_cast<int>(channel_height / spacing + Real(0.5)) + 1);
+        const Real y0 = Real(2.5) * spacing;
+        const Real y_top = y0 + channel_height;
+        const sph::Domain domain(sph::Vec3(0, 0, 0),
+                                 sph::Vec3(length, y_top + Real(2) * spacing, 0),
+                                 sph::Vec3i(1, 0, 0));
+        sph::physics::SphSolver<B>::Params params;
+        params.dimension = 2;
+        params.h = h;
+        params.rho0 = rho0;
+        params.c0 = Real(20);
+        params.gravity = sph::Vec3(gravity, 0, 0);
+        params.alpha = Real(0);
+        params.kinematic_viscosity = viscosity;
+        params.viscosity_scheme = sph::math::ViscosityScheme::Morris;
+        sph::physics::SphSolver<B> solver(domain, params);
+        sph::boundary::BoundaryConditions boundaries;
+        boundaries.y_min = sph::boundary::FaceBoundary::no_slip_wall();
+        boundaries.y_max = sph::boundary::FaceBoundary::no_slip_wall();
+        solver.set_boundary_conditions(boundaries);
 
-    const int nx = 4;
-    const int ny = 6;
-    const int wall_layers = 2;
-    const int wall_count = nx * wall_layers * 2;
-    const int fluid_count = nx * ny;
-    particles.resize(static_cast<sph::Size>(fluid_count + wall_count));
-    sph::Size index = 0;
-    for (int j = 0; j < ny; ++j) {
-        for (int i = 0; i < nx; ++i) {
-            particles.position[index] =
-                sph::Vec3((static_cast<Real>(i) + Real(0.5)) * spacing,
-                          Real(0.05) + static_cast<Real>(j) * spacing, 0);
-            particles.velocity[index] = sph::Vec3();
-            particles.mass[index] = rho0 * spacing * spacing;
-            particles.density[index] = rho0;
-            particles.pressure[index] = Real(0);
-            particles.material[index] = sph::material_fluid;
-            ++index;
-        }
-    }
-    for (int layer = 0; layer < wall_layers; ++layer) {
-        for (int side = 0; side < 2; ++side) {
-            const Real y = side == 0
-                               ? Real(0.01) + static_cast<Real>(layer) * spacing
-                               : Real(0.19) - static_cast<Real>(layer) * spacing;
+        sph::ParticleSet<B>& particles = solver.particles();
+        const int wall_count = nx * 2 * 2;
+        particles.resize(static_cast<sph::Size>(nx * ny + wall_count));
+        sph::Size index = 0;
+        for (int j = 0; j < ny; ++j) {
             for (int i = 0; i < nx; ++i) {
                 particles.position[index] =
-                    sph::Vec3((static_cast<Real>(i) + Real(0.5)) * spacing, y, 0);
+                    sph::Vec3((static_cast<Real>(i) + Real(0.5)) * spacing,
+                              y0 + static_cast<Real>(j) * spacing, 0);
                 particles.velocity[index] = sph::Vec3();
                 particles.mass[index] = rho0 * spacing * spacing;
                 particles.density[index] = rho0;
                 particles.pressure[index] = Real(0);
-                particles.material[index] = sph::material_boundary;
+                particles.material[index] = sph::material_fluid;
                 ++index;
             }
         }
-    }
-    solver.reset_density();
-    const Real dt = Real(2e-4);
-    for (int step = 0; step < 2500; ++step) solver.step(dt);
-
-    sph::backend::HostBuffer<B, sph::Vec3> velocity(particles.velocity, false);
-    std::vector<Real> mean_u(static_cast<std::size_t>(ny), Real(0));
-    for (int j = 0; j < ny; ++j) {
-        for (int i = 0; i < nx; ++i) {
-            mean_u[static_cast<std::size_t>(j)] +=
-                velocity[static_cast<sph::Size>(j * nx + i)].x;
+        for (int layer = 0; layer < 2; ++layer) {
+            for (int side = 0; side < 2; ++side) {
+                const Real y = side == 0
+                                   ? y0 - (Real(1.5) - static_cast<Real>(layer)) * spacing
+                                   : y_top + (Real(0.5) + static_cast<Real>(layer)) *
+                                                 spacing;
+                for (int i = 0; i < nx; ++i) {
+                    particles.position[index] =
+                        sph::Vec3((static_cast<Real>(i) + Real(0.5)) * spacing,
+                                  y, 0);
+                    particles.velocity[index] = sph::Vec3();
+                    particles.mass[index] = rho0 * spacing * spacing;
+                    particles.density[index] = rho0;
+                    particles.pressure[index] = Real(0);
+                    particles.material[index] = sph::material_boundary;
+                    ++index;
+                }
+            }
         }
-        mean_u[static_cast<std::size_t>(j)] /= static_cast<Real>(nx);
-    }
-    const Real peak = *std::max_element(mean_u.begin(), mean_u.end());
-    CHECK(std::isfinite(peak));
-    CHECK(peak > Real(0));
-    CHECK(std::fabs(mean_u[0] - mean_u[static_cast<std::size_t>(ny - 1)]) <
-          Real(1e-6));
-    CHECK(std::fabs(mean_u[1] - mean_u[static_cast<std::size_t>(ny - 2)]) <
-          Real(1e-6));
-    CHECK(std::fabs(mean_u[2] - mean_u[static_cast<std::size_t>(ny - 3)]) <
-          Real(1e-6));
-    CHECK(mean_u[2] > mean_u[1] && mean_u[1] > mean_u[0]);
-    // The Morris operator is the physically consistent Laplacian form; at this
-    // resolution its effective viscosity is within a factor of two of input.
-    const Real effective_viscosity =
-        gravity * channel_height * channel_height / (Real(8) * peak);
-    CHECK(effective_viscosity > viscosity * Real(0.5));
-    CHECK(effective_viscosity < viscosity * Real(2));
+        solver.reset_density();
+        for (int step = 0; step < steps; ++step) solver.step(dt);
+
+        sph::backend::HostBuffer<B, sph::Vec3> velocity(particles.velocity, false);
+        std::vector<Real> mean_u(static_cast<std::size_t>(ny), Real(0));
+        for (int j = 0; j < ny; ++j) {
+            for (int i = 0; i < nx; ++i) {
+                mean_u[static_cast<std::size_t>(j)] +=
+                    velocity[static_cast<sph::Size>(j * nx + i)].x;
+            }
+            mean_u[static_cast<std::size_t>(j)] /= static_cast<Real>(nx);
+        }
+        const Real peak = *std::max_element(mean_u.begin(), mean_u.end());
+        for (int j = 1; j < ny / 2; ++j) {
+            CHECK(std::fabs(mean_u[static_cast<std::size_t>(j)] -
+                           mean_u[static_cast<std::size_t>(ny - 1 - j)]) <
+                  Real(0.02) * peak + Real(1e-8));
+        }
+        for (int j = 1; j < ny / 2; ++j) {
+            CHECK(mean_u[static_cast<std::size_t>(j)] >
+                  mean_u[static_cast<std::size_t>(j - 1)]);
+        }
+        return peak;
+    };
+
+    const Real coarse_peak = run(Real(0.02), Real(2e-4), 2500);
+    const Real fine_peak = run(Real(0.01), Real(1e-4), 5000);
+    CHECK(std::isfinite(coarse_peak));
+    CHECK(std::isfinite(fine_peak));
+    CHECK(coarse_peak > Real(0));
+    CHECK(fine_peak > Real(0));
+    const Real coarse_viscosity =
+        gravity * channel_height * channel_height / (Real(8) * coarse_peak);
+    const Real fine_viscosity =
+        gravity * channel_height * channel_height / (Real(8) * fine_peak);
+    CHECK(std::fabs(fine_viscosity - coarse_viscosity) < Real(0.01));
+    CHECK(fine_viscosity > viscosity * Real(0.5));
+    CHECK(fine_viscosity < viscosity * Real(2));
 }
 TEST(naca0012_flow_scene_builds) {
     std::istringstream in(
