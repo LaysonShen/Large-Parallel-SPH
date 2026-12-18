@@ -132,6 +132,19 @@ if(SPH_BUILD_TESTS)
     add_executable(sph-io-tests tests/test_io_writers.cpp)
     target_link_libraries(sph-io-tests PRIVATE sph_core)
     add_test(NAME sph-io-tests COMMAND sph-io-tests)
+
+    add_executable(sph-halo-tests tests/test_slab_halo_exchange.cpp)
+    target_link_libraries(sph-halo-tests PRIVATE sph_core)
+    add_test(NAME sph-halo-tests COMMAND sph-halo-tests)
+
+    add_executable(sph-migration-tests tests/test_slab_particle_migration.cpp)
+    target_link_libraries(sph-migration-tests PRIVATE sph_core)
+    add_test(NAME sph-migration-tests COMMAND sph-migration-tests)
+
+    add_executable(sph-fake-comm-tests tests/test_fake_cluster_comm.cpp)
+    target_include_directories(sph-fake-comm-tests PRIVATE tests/support)
+    target_link_libraries(sph-fake-comm-tests PRIVATE sph_core)
+    add_test(NAME sph-fake-comm-tests COMMAND sph-fake-comm-tests)
 endif()
 
 if(SPH_BUILD_EXAMPLES)

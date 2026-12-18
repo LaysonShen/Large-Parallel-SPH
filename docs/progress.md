@@ -25,6 +25,8 @@
 - x 方向 slab 分解工具：归属 rank、区间边界、上下邻居、周期回绕。
 - `main` 中 RAII 管理 MPI 初始化/结束，顺序为 MPI → Kokkos。
 - 平台约定：Windows 使用 MS-MPI 10.1.x；Linux 使用 Open MPI 3.1.x。
+- P0 进展：`Comm::send_recv`、slab halo 交换、粒子迁移、进程内多 rank 测试框架已完成。
+- `docs/p0_plan.md` 记录 P0 清单；当前本地测试 **5/5 passed**。
 
 ### Kokkos（已安装并验证）
 - `KokkosBackend` 适配器：视图、`parallel_for`、`parallel_reduce`、原子操作。
@@ -47,7 +49,7 @@
 - MSVC 2022，C++14：Serial Debug/Release 通过。
 - clang-cl 19，C++14：Debug 通过。
 - Kokkos 3.7.02 + CGNS 3.0.5，MSVC 2022，C++14：Release 构建与运行通过。
-- 主测试：**902/902 checks passed**。
+- 主测试：**908/908 checks passed**。
 - IO 自测：`sph-io-tests` 通过（VTP / Tecplot ASCII）。
 - 2D/3D 溃坝与 3D 球体障碍物算例可运行，无 NaN/Inf。
 - CGNS 3.0 输出实际生成 `particles_*.cgns`。
