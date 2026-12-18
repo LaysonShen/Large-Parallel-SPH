@@ -375,6 +375,70 @@ TEST(taylor_green_vortex_decay) {
     CHECK(std::isfinite(final_energy));
     CHECK(final_energy < initial_energy);
 }
+TEST(taylor_green_convergence) {
+    const sph::Real pi = sph::Real(3.14159265358979323846);
+    const Real rho0 = Real(1);
+    const Real viscosity = Real(0.01);
+    const Real final_time = Real(0.01);
+    auto run = [&](int n) {
+        const Real spacing = Real(1) / static_cast<Real>(n);
+        const sph::Domain domain(sph::Vec3(0, 0, 0), sph::Vec3(1, 1, 0),
+                                 sph::Vec3i(1, 1, 0));
+        sph::physics::SphSolver<B>::Params params;
+        params.dimension = 2;
+        params.h = Real(2) * spacing;
+        params.rho0 = rho0;
+        params.c0 = Real(20);
+        params.gravity = sph::Vec3();
+        params.alpha = Real(0);
+        params.kinematic_viscosity = viscosity;
+        sph::physics::SphSolver<B> solver(domain, params);
+        sph::ParticleSet<B>& particles = solver.particles();
+        particles.resize(static_cast<sph::Size>(n * n));
+        for (int j = 0; j < n; ++j) {
+            for (int i = 0; i < n; ++i) {
+                const sph::Size index = static_cast<sph::Size>(j * n + i);
+                const Real x = (static_cast<Real>(i) + Real(0.5)) * spacing;
+                const Real y = (static_cast<Real>(j) + Real(0.5)) * spacing;
+                particles.position[index] = sph::Vec3(x, y, 0);
+                particles.velocity[index] = sph::Vec3(
+                    std::sin(Real(2) * pi * x) * std::cos(Real(2) * pi * y),
+                    -std::cos(Real(2) * pi * x) * std::sin(Real(2) * pi * y), 0);
+                particles.mass[index] = rho0 * spacing * spacing;
+                particles.density[index] = rho0;
+                particles.pressure[index] = Real(0);
+                particles.material[index] = sph::material_fluid;
+            }
+        }
+        solver.reset_density();
+        Real time = Real(0);
+        while (time < final_time) {
+            solver.step(Real(1e-4));
+            time += Real(1e-4);
+        }
+        const Real decay = std::exp(-Real(4) * pi * pi * viscosity * final_time);
+        sph::backend::HostBuffer<B, sph::Vec3> velocity(
+            particles.velocity, false);
+        Real error = Real(0);
+        Real reference = Real(0);
+        for (sph::Size i = 0; i < particles.local_count; ++i) {
+            const sph::Vec3 p = particles.position[i];
+            const sph::Vec3 exact(
+                std::sin(Real(2) * pi * p.x) * std::cos(Real(2) * pi * p.y) * decay,
+                -std::cos(Real(2) * pi * p.x) * std::sin(Real(2) * pi * p.y) * decay,
+                0);
+            const sph::Vec3 difference = velocity[i] - exact;
+            error += particles.mass[i] * sph::norm2(difference);
+            reference += particles.mass[i] * sph::norm2(exact);
+        }
+        return std::sqrt(error / reference);
+    };
+    const Real coarse = run(16);
+    const Real fine = run(32);
+    CHECK(std::isfinite(coarse));
+    CHECK(std::isfinite(fine));
+    CHECK(fine < coarse);
+}
 TEST(cylinder_flow_smoke_test) {
     std::istringstream in(
         "scene = cylinder_flow\n"

@@ -48,7 +48,7 @@
   - [x] 常数场、线性场重现（梯度、散度和 CSPM 修正）。
   - [x] 静水压力平衡。
   - [x] Taylor-Green 涡衰减 smoke（动能下降且保持有限）。
-  - [ ] Taylor-Green 涡衰减收敛阶数。
+  - [ ] Taylor-Green 涡衰减收敛阶数（误差已随分辨率下降，观测阶数仍低）。
   - [ ] Poiseuille 流。
   - [ ] 2D 溃坝收敛性。
 
