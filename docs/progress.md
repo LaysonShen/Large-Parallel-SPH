@@ -30,7 +30,7 @@
 - `docs/p0_plan.md` 记录 P0 清单；当前本地测试 **10/10 passed**（Serial、MS-MPI、Kokkos 三套构建）。
 - P1-B 首个切片：Eigen 稀疏矩阵组装、CG/BiCGSTAB、Jacobi 预处理与 Poisson/非对称测试已完成。
 - P1-A/C 首个切片：wall/inlet/outlet/far-field/open 边界、summation/continuity 密度、symmetric/Monaghan 压力梯度、Smagorinsky LES 已接入。
-- 高阶与湍流扩展：WENO5 重构、1D DG（p=0/1）对流原型、Minmod/Superbee/van Leer/MC 限制器、HLLC Riemann 求解器与 Sod 激波管验证、Spalart-Allmaras、DDES 屏蔽与无粘模型已加入。
+- 高阶与湍流扩展：WENO5 重构、1D DG（p=0/1）对流原型、七种限制器、HLLC/HLL/Rusanov Riemann 求解器与 Sod 激波管验证、WALE、Spalart-Allmaras、DDES、k-epsilon、k-omega SST 切片与无粘模型已加入；RK2/RK4/Verlet 积分器已有测试。
 
 ### Kokkos（已安装并验证）
 - `KokkosBackend` 适配器：视图、`parallel_for`、`parallel_reduce`、原子操作。

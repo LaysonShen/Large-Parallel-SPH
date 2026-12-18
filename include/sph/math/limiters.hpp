@@ -13,7 +13,10 @@ enum class FluxLimiter {
     Minmod,
     Superbee,
     VanLeer,
-    Mc
+    Mc,
+    Osher,
+    Koren,
+    VanAlbada
 };
 
 inline const char* flux_limiter_name(FluxLimiter limiter) {
@@ -22,6 +25,9 @@ inline const char* flux_limiter_name(FluxLimiter limiter) {
     case FluxLimiter::Superbee: return "superbee";
     case FluxLimiter::VanLeer: return "vanleer";
     case FluxLimiter::Mc: return "mc";
+    case FluxLimiter::Osher: return "osher";
+    case FluxLimiter::Koren: return "koren";
+    case FluxLimiter::VanAlbada: return "van-albada";
     }
     return "minmod";
 }
@@ -31,6 +37,11 @@ inline FluxLimiter parse_flux_limiter(const std::string& value) {
     if (value == "superbee") return FluxLimiter::Superbee;
     if (value == "vanleer" || value == "van-leer") return FluxLimiter::VanLeer;
     if (value == "mc" || value == "monotonized-central") return FluxLimiter::Mc;
+    if (value == "osher") return FluxLimiter::Osher;
+    if (value == "koren") return FluxLimiter::Koren;
+    if (value == "van-albada" || value == "vanalbada") {
+        return FluxLimiter::VanAlbada;
+    }
     throw std::invalid_argument("unknown flux limiter: " + value);
 }
 
@@ -53,6 +64,17 @@ SPH_HD inline Real limiter_value(FluxLimiter limiter, Real r) {
         if (Real(2) < value) value = Real(2);
         return value;
     }
+    case FluxLimiter::Osher:
+        return r < Real(2) ? r : Real(2);
+    case FluxLimiter::Koren: {
+        const Real a = Real(2) * r;
+        const Real b = (Real(1) + Real(2) * r) / Real(3);
+        Real value = a < b ? a : b;
+        if (Real(2) < value) value = Real(2);
+        return value;
+    }
+    case FluxLimiter::VanAlbada:
+        return (r * r + r) / (r * r + Real(1));
     }
     return Real(0);
 }

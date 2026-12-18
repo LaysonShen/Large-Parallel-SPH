@@ -56,15 +56,18 @@ SPH_HD inline EulerState euler_physical_flux(const EulerState& state,
     return flux;
 }
 
-// HLLC approximate Riemann solver for the 1D Euler equations.
-SPH_HD inline EulerState hllc_flux(const EulerState& left,
-                                  const EulerState& right,
-                                  Real gamma) {
+struct EulerWaveSpeeds {
+    Real left;
+    Real right;
+};
+
+SPH_HD inline EulerWaveSpeeds euler_wave_speeds(const EulerState& left,
+                                               const EulerState& right,
+                                               Real gamma) {
     const PrimitiveState pl = euler_primitive(left, gamma);
     const PrimitiveState pr = euler_primitive(right, gamma);
     const Real al = euler_sound_speed(pl, gamma);
     const Real ar = euler_sound_speed(pr, gamma);
-
     const Real hl = (left.energy + pl.pressure) / pl.density;
     const Real hr = (right.energy + pr.pressure) / pr.density;
     const Real sqrt_l = SPH_SQRT(pl.density);
@@ -77,12 +80,73 @@ SPH_HD inline EulerState hllc_flux(const EulerState& left,
     if (a_tilde2 < Real(0)) a_tilde2 = Real(0);
     const Real a_tilde = SPH_SQRT(a_tilde2);
 
-    Real s_left = pl.velocity - al;
-    const Real s_left_est = u_tilde - a_tilde;
-    if (s_left_est < s_left) s_left = s_left_est;
-    Real s_right = pr.velocity + ar;
-    const Real s_right_est = u_tilde + a_tilde;
-    if (s_right_est > s_right) s_right = s_right_est;
+    EulerWaveSpeeds result;
+    result.left = pl.velocity - al;
+    const Real left_est = u_tilde - a_tilde;
+    if (left_est < result.left) result.left = left_est;
+    result.right = pr.velocity + ar;
+    const Real right_est = u_tilde + a_tilde;
+    if (right_est > result.right) result.right = right_est;
+    return result;
+}
+
+SPH_HD inline EulerState rusanov_flux(const EulerState& left,
+                                     const EulerState& right,
+                                     Real gamma) {
+    const PrimitiveState pl = euler_primitive(left, gamma);
+    const PrimitiveState pr = euler_primitive(right, gamma);
+    const Real al = euler_sound_speed(pl, gamma);
+    const Real ar = euler_sound_speed(pr, gamma);
+    Real speed = (pl.velocity < Real(0) ? -pl.velocity : pl.velocity) + al;
+    const Real right_speed =
+        (pr.velocity < Real(0) ? -pr.velocity : pr.velocity) + ar;
+    if (right_speed > speed) speed = right_speed;
+
+    const EulerState fl = euler_physical_flux(left, gamma);
+    const EulerState fr = euler_physical_flux(right, gamma);
+    EulerState result;
+    result.density = Real(0.5) * (fl.density + fr.density) -
+                     Real(0.5) * speed * (right.density - left.density);
+    result.momentum = Real(0.5) * (fl.momentum + fr.momentum) -
+                      Real(0.5) * speed * (right.momentum - left.momentum);
+    result.energy = Real(0.5) * (fl.energy + fr.energy) -
+                    Real(0.5) * speed * (right.energy - left.energy);
+    return result;
+}
+
+SPH_HD inline EulerState hll_flux(const EulerState& left,
+                                 const EulerState& right,
+                                 Real gamma) {
+    const EulerWaveSpeeds speeds = euler_wave_speeds(left, right, gamma);
+    const EulerState fl = euler_physical_flux(left, gamma);
+    const EulerState fr = euler_physical_flux(right, gamma);
+    if (speeds.left >= Real(0)) return fl;
+    if (speeds.right <= Real(0)) return fr;
+
+    const Real denominator = speeds.right - speeds.left;
+    const Real factor = speeds.left * speeds.right;
+    EulerState result;
+    result.density =
+        (speeds.right * fl.density - speeds.left * fr.density +
+         factor * (right.density - left.density)) / denominator;
+    result.momentum =
+        (speeds.right * fl.momentum - speeds.left * fr.momentum +
+         factor * (right.momentum - left.momentum)) / denominator;
+    result.energy =
+        (speeds.right * fl.energy - speeds.left * fr.energy +
+         factor * (right.energy - left.energy)) / denominator;
+    return result;
+}
+
+// HLLC approximate Riemann solver for the 1D Euler equations.
+SPH_HD inline EulerState hllc_flux(const EulerState& left,
+                                  const EulerState& right,
+                                  Real gamma) {
+    const PrimitiveState pl = euler_primitive(left, gamma);
+    const PrimitiveState pr = euler_primitive(right, gamma);
+    const EulerWaveSpeeds speeds = euler_wave_speeds(left, right, gamma);
+    const Real s_left = speeds.left;
+    const Real s_right = speeds.right;
 
     const Real denominator =
         pl.density * (s_left - pl.velocity) -

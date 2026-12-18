@@ -107,6 +107,129 @@ void test_smagorinsky() {
           "solid-body rotation has zero turbulent viscosity");
 }
 
+void test_more_limiters() {
+    using namespace sph::math;
+    check(limiter_value(FluxLimiter::Osher, Real(0.5)) == Real(0.5),
+          "Osher keeps a small ratio");
+    check(limiter_value(FluxLimiter::Osher, Real(3)) == Real(2),
+          "Osher clips at two");
+    check(std::fabs(limiter_value(FluxLimiter::Koren, Real(0.5)) -
+                    Real(2.0 / 3.0)) < Real(1e-12),
+          "Koren matches its formula");
+    check(std::fabs(limiter_value(FluxLimiter::VanAlbada, Real(0.5)) -
+                    Real(0.6)) < Real(1e-12),
+          "van Albada matches its formula");
+    check(parse_flux_limiter("koren") == FluxLimiter::Koren,
+          "Koren limiter parses");
+}
+
+void test_more_fluxes() {
+    using namespace sph::math;
+    const Real gamma = Real(1.4);
+    PrimitiveState uniform;
+    uniform.density = Real(1);
+    uniform.velocity = Real(0.5);
+    uniform.pressure = Real(1);
+    const EulerState u0 = euler_conserved(uniform, gamma);
+    const EulerState physical = euler_physical_flux(u0, gamma);
+    const EulerState rusanov = rusanov_flux(u0, u0, gamma);
+    const EulerState hll = hll_flux(u0, u0, gamma);
+    check(std::fabs(rusanov.density - physical.density) < Real(1e-12),
+          "Rusanov reduces to the physical flux for equal states");
+    check(std::fabs(hll.density - physical.density) < Real(1e-12),
+          "HLL reduces to the physical flux for equal states");
+
+    PrimitiveState left;
+    left.density = Real(1);
+    left.velocity = Real(0);
+    left.pressure = Real(1);
+    PrimitiveState right;
+    right.density = Real(0.125);
+    right.velocity = Real(0);
+    right.pressure = Real(0.1);
+    const EulerState fl = hll_flux(euler_conserved(left, gamma),
+                                  euler_conserved(right, gamma), gamma);
+    const EulerState fr = rusanov_flux(euler_conserved(left, gamma),
+                                      euler_conserved(right, gamma), gamma);
+    check(std::isfinite(fl.density) && std::isfinite(fl.energy),
+          "HLL Sod interface flux is finite");
+    check(std::isfinite(fr.density) && std::isfinite(fr.energy),
+          "Rusanov Sod interface flux is finite");
+}
+
+void test_wale() {
+    using namespace sph::turbulence;
+    WaleModel model;
+    sph::Real zero[3][3] = {};
+    check(model.turbulent_viscosity(zero) == Real(0),
+          "WALE is zero for a zero gradient");
+    sph::Real shear[3][3] = {{1, 2, 0}, {0, 1, 0}, {0, 0, -2}};
+    check(model.turbulent_viscosity(shear) > Real(0),
+          "WALE produces viscosity for shear");
+    WaleModel stronger;
+    stronger.coefficient = Real(0.65);
+    check(stronger.turbulent_viscosity(shear) >
+              model.turbulent_viscosity(shear),
+          "WALE viscosity grows with the model coefficient");
+}
+void test_rans_models() {
+    using namespace sph::turbulence;
+    KepsilonModel ke;
+    check(ke.eddy_viscosity(Real(0), Real(1)) == Real(0),
+          "k-epsilon is zero without k");
+    check(ke.eddy_viscosity(Real(1), Real(1)) > Real(0),
+          "k-epsilon eddy viscosity is positive");
+    const Real production = ke.production(Real(1), Real(1), Real(1));
+    check(production > Real(0), "k-epsilon production is positive");
+    check(ke.epsilon_source(Real(1), Real(1), Real(10)) > Real(0),
+          "k-epsilon destruction dominates at large production");
+    check(ke.diffusion_k(Real(1), Real(1)) > Real(0),
+          "k-epsilon k diffusion is positive");
+
+    KomegaSstModel kw;
+    check(kw.eddy_viscosity(Real(0), Real(1), Real(1), Real(1)) == Real(0),
+          "k-omega SST is zero without k");
+    check(kw.eddy_viscosity(Real(1), Real(1), Real(1), Real(1)) > Real(0),
+          "k-omega SST eddy viscosity is positive");
+    const Real f1 = kw.f1(Real(1), Real(1), Real(1), Real(1), Real(1e-5));
+    const Real f2 = kw.f2(Real(1), Real(1), Real(1), Real(1e-5));
+    check(f1 >= Real(0) && f1 <= Real(1), "k-omega F1 is bounded");
+    check(f2 >= Real(0) && f2 <= Real(1), "k-omega F2 is bounded");
+    const Real sst_production = kw.production(Real(1), Real(1), Real(1), f2);
+    check(sst_production > Real(0), "k-omega production is positive");
+    check(std::isfinite(kw.omega_source(Real(1), Real(1), sst_production, f1)),
+          "k-omega source is finite");
+}
+void test_time_integrators() {
+    using namespace sph::time;
+    auto oscillator = [](Real, const std::vector<Real>& y) {
+        return std::vector<Real>{y[1], -y[0]};
+    };
+    const Real dt = Real(0.05);
+    const int steps = 126;
+    std::vector<Real> y2{1, 0};
+    std::vector<Real> y4{1, 0};
+    for (int i = 0; i < steps; ++i) {
+        y2 = rk2_step(y2, static_cast<Real>(i) * dt, dt, oscillator);
+        y4 = rk4_step(y4, static_cast<Real>(i) * dt, dt, oscillator);
+    }
+    const Real exact = std::cos(static_cast<Real>(steps) * dt);
+    check(std::fabs(y4[0] - exact) < std::fabs(y2[0] - exact),
+          "RK4 is more accurate than RK2 on an oscillator");
+
+    std::vector<Real> x{1, 0};
+    std::vector<Real> v{0, 0};
+    auto acceleration = [](const std::vector<Real>& position) {
+        return std::vector<Real>{-position[0], -position[1]};
+    };
+    const Real energy0 = Real(0.5) * (x[0] * x[0] + x[1] * x[1] +
+                                      v[0] * v[0] + v[1] * v[1]);
+    for (int i = 0; i < steps; ++i) verlet_step(x, v, dt, acceleration);
+    const Real energy1 = Real(0.5) * (x[0] * x[0] + x[1] * x[1] +
+                                      v[0] * v[0] + v[1] * v[1]);
+    check(std::fabs(energy1 - energy0) < Real(1e-3),
+          "velocity Verlet conserves oscillator energy");
+}
 void test_hllc_riemann() {
     using namespace sph::math;
     const Real gamma = Real(1.4);
@@ -420,6 +543,11 @@ int main() {
     test_turbulence_models();
     test_weno5();
     test_flux_limiters();
+    test_more_limiters();
+    test_more_fluxes();
+    test_wale();
+    test_rans_models();
+    test_time_integrators();
     test_dg_advection();
     test_hllc_riemann();
     test_solver_integration();

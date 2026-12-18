@@ -26,8 +26,8 @@
   - [ ] 核梯度修正： zeroth/first-order correction、MLS/CSPM。
   - [x] WENO5 单侧重构工具（`include/sph/math/weno.hpp`）。
   - [x] 1D DG 标量对流原型（`include/sph/math/dg1d.hpp`，p=0/1）。
-  - [x] 通量限制器：Minmod、Superbee、van Leer、MC，并接入 DG 斜率限制。
-  - [x] HLLC Riemann 求解器与 MUSCL 限制重构的 Sod 激波管测试。
+  - [x] 通量限制器：Minmod、Superbee、van Leer、MC、Osher、Koren、van Albada，并接入 DG 斜率限制。
+  - [x] HLLC、HLL、Rusanov Riemann 求解器；HLLC + MUSCL 的 Sod 激波管测试。
   - [ ] DG 与 SPH/网格后端的高阶积分和限制器。
 - [ ] `include/sph/math/kernel.hpp` 扩展
   - [ ] Wendland C2/C4/C6（编译期选择）。
@@ -35,8 +35,8 @@
   - [ ] 核支撑半径与 `h` 的显式约定。
 - [ ] 时间积分
   - [ ] symplectic Euler（现有）。
-  - [ ] Verlet / leapfrog。
-  - [ ] RK2 / RK4（用于验证和矩阵求解对比）。
+  - [x] Verlet / leapfrog。
+  - [x] RK2 / RK4（用于验证和矩阵求解对比）。
   - [ ] 自适应 CFL，包含粘性和湍流时间尺度。
 - [ ] 边界离散
   - [ ] 动态边界粒子（现有）与 ghost-fluid 边界对比。
@@ -107,15 +107,15 @@
 
 - [ ] `include/sph/turbulence/les.hpp`
   - [x] Smagorinsky（LES 粘性已接入动量方程的等效人工粘性）。
-  - [ ] WALE。
+  - [x] WALE。
   - [ ] Dynamic Smagorinsky（后续）。
   - [ ] 过滤尺度与 SPH 支撑半径的关系。
 - [ ] `include/sph/turbulence/rans.hpp`
   - [x] Spalart-Allmaras 涡粘与源项切片。
   - [x] DDES 屏蔽函数与长度尺度。
   - [x] 无粘模型（零湍流粘性）。
-  - [ ] k-epsilon。
-  - [ ] k-omega SST（后续）。
+  - [x] k-epsilon 模型与源项切片。
+  - [x] k-omega SST 涡粘、混合函数与源项切片（输运场后续）。
   - [ ] 壁面函数与近壁处理。
 - [ ] 湍流统计
   - [ ] 时间平均、RMS、能谱。
