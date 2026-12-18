@@ -1,0 +1,144 @@
+#pragma once
+
+#include "sph/core/macros.hpp"
+#include "sph/core/types.hpp"
+
+namespace sph {
+namespace math {
+
+struct EulerState {
+    Real density;
+    Real momentum;
+    Real energy;
+};
+
+struct PrimitiveState {
+    Real density;
+    Real velocity;
+    Real pressure;
+};
+
+SPH_HD inline Real euler_sound_speed(const PrimitiveState& state, Real gamma) {
+    const Real p = state.pressure > Real(0) ? state.pressure : Real(0);
+    const Real rho = state.density > Real(1e-30) ? state.density : Real(1e-30);
+    return SPH_SQRT(gamma * p / rho);
+}
+
+SPH_HD inline PrimitiveState euler_primitive(const EulerState& state,
+                                            Real gamma) {
+    PrimitiveState result;
+    result.density = state.density > Real(1e-30) ? state.density : Real(1e-30);
+    result.velocity = state.momentum / result.density;
+    const Real kinetic = Real(0.5) * result.density *
+                         result.velocity * result.velocity;
+    result.pressure = (gamma - Real(1)) * (state.energy - kinetic);
+    if (result.pressure < Real(0)) result.pressure = Real(0);
+    return result;
+}
+
+SPH_HD inline EulerState euler_conserved(const PrimitiveState& state,
+                                        Real gamma) {
+    EulerState result;
+    result.density = state.density;
+    result.momentum = state.density * state.velocity;
+    result.energy = state.pressure / (gamma - Real(1)) +
+                    Real(0.5) * state.density * state.velocity * state.velocity;
+    return result;
+}
+
+SPH_HD inline EulerState euler_physical_flux(const EulerState& state,
+                                            Real gamma) {
+    const PrimitiveState p = euler_primitive(state, gamma);
+    EulerState flux;
+    flux.density = state.momentum;
+    flux.momentum = state.momentum * p.velocity + p.pressure;
+    flux.energy = p.velocity * (state.energy + p.pressure);
+    return flux;
+}
+
+// HLLC approximate Riemann solver for the 1D Euler equations.
+SPH_HD inline EulerState hllc_flux(const EulerState& left,
+                                  const EulerState& right,
+                                  Real gamma) {
+    const PrimitiveState pl = euler_primitive(left, gamma);
+    const PrimitiveState pr = euler_primitive(right, gamma);
+    const Real al = euler_sound_speed(pl, gamma);
+    const Real ar = euler_sound_speed(pr, gamma);
+
+    const Real hl = (left.energy + pl.pressure) / pl.density;
+    const Real hr = (right.energy + pr.pressure) / pr.density;
+    const Real sqrt_l = SPH_SQRT(pl.density);
+    const Real sqrt_r = SPH_SQRT(pr.density);
+    const Real inv_sum = Real(1) / (sqrt_l + sqrt_r);
+    const Real u_tilde = (sqrt_l * pl.velocity + sqrt_r * pr.velocity) * inv_sum;
+    const Real h_tilde = (sqrt_l * hl + sqrt_r * hr) * inv_sum;
+    Real a_tilde2 = (gamma - Real(1)) *
+                    (h_tilde - Real(0.5) * u_tilde * u_tilde);
+    if (a_tilde2 < Real(0)) a_tilde2 = Real(0);
+    const Real a_tilde = SPH_SQRT(a_tilde2);
+
+    Real s_left = pl.velocity - al;
+    const Real s_left_est = u_tilde - a_tilde;
+    if (s_left_est < s_left) s_left = s_left_est;
+    Real s_right = pr.velocity + ar;
+    const Real s_right_est = u_tilde + a_tilde;
+    if (s_right_est > s_right) s_right = s_right_est;
+
+    const Real denominator =
+        pl.density * (s_left - pl.velocity) -
+        pr.density * (s_right - pr.velocity);
+    const Real contact =
+        (pr.pressure - pl.pressure +
+         pl.density * pl.velocity * (s_left - pl.velocity) -
+         pr.density * pr.velocity * (s_right - pr.velocity)) /
+        (denominator + Real(1e-30));
+
+    const EulerState flux_left = euler_physical_flux(left, gamma);
+    const EulerState flux_right = euler_physical_flux(right, gamma);
+
+    if (s_left >= Real(0)) return flux_left;
+    if (contact >= Real(0)) {
+        const Real factor =
+            pl.density * (s_left - pl.velocity) / (s_left - contact);
+        EulerState star_left;
+        star_left.density = factor;
+        star_left.momentum = factor * contact;
+        star_left.energy =
+            factor * (left.energy / pl.density +
+                      (contact - pl.velocity) *
+                          (contact + pl.pressure /
+                               (pl.density * (s_left - pl.velocity))));
+        EulerState result;
+        result.density = flux_left.density +
+                         s_left * (star_left.density - left.density);
+        result.momentum = flux_left.momentum +
+                          s_left * (star_left.momentum - left.momentum);
+        result.energy = flux_left.energy +
+                        s_left * (star_left.energy - left.energy);
+        return result;
+    }
+    if (s_right >= Real(0)) {
+        const Real factor =
+            pr.density * (s_right - pr.velocity) / (s_right - contact);
+        EulerState star_right;
+        star_right.density = factor;
+        star_right.momentum = factor * contact;
+        star_right.energy =
+            factor * (right.energy / pr.density +
+                      (contact - pr.velocity) *
+                          (contact + pr.pressure /
+                               (pr.density * (s_right - pr.velocity))));
+        EulerState result;
+        result.density = flux_right.density +
+                         s_right * (star_right.density - right.density);
+        result.momentum = flux_right.momentum +
+                          s_right * (star_right.momentum - right.momentum);
+        result.energy = flux_right.energy +
+                        s_right * (star_right.energy - right.energy);
+        return result;
+    }
+    return flux_right;
+}
+
+} // namespace math
+} // namespace sph

@@ -27,6 +27,7 @@
   - [x] WENO5 单侧重构工具（`include/sph/math/weno.hpp`）。
   - [x] 1D DG 标量对流原型（`include/sph/math/dg1d.hpp`，p=0/1）。
   - [x] 通量限制器：Minmod、Superbee、van Leer、MC，并接入 DG 斜率限制。
+  - [x] HLLC Riemann 求解器与 MUSCL 限制重构的 Sod 激波管测试。
   - [ ] DG 与 SPH/网格后端的高阶积分和限制器。
 - [ ] `include/sph/math/kernel.hpp` 扩展
   - [ ] Wendland C2/C4/C6（编译期选择）。

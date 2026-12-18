@@ -28,6 +28,7 @@
 #include "sph/io/vtp_writer.hpp"
 #include "sph/math/dg1d.hpp"
 #include "sph/math/discretization.hpp"
+#include "sph/math/euler1d.hpp"
 #include "sph/math/kernel.hpp"
 #include "sph/math/limiters.hpp"
 #include "sph/math/weno.hpp"

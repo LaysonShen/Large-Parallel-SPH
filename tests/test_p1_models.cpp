@@ -2,6 +2,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "sph/sph.hpp"
 
@@ -106,6 +107,130 @@ void test_smagorinsky() {
           "solid-body rotation has zero turbulent viscosity");
 }
 
+void test_hllc_riemann() {
+    using namespace sph::math;
+    const Real gamma = Real(1.4);
+
+    PrimitiveState uniform;
+    uniform.density = Real(1);
+    uniform.velocity = Real(0.5);
+    uniform.pressure = Real(1);
+    const EulerState u0 = euler_conserved(uniform, gamma);
+    const EulerState f0 = hllc_flux(u0, u0, gamma);
+    const EulerState fe = euler_physical_flux(u0, gamma);
+    check(std::fabs(f0.density - fe.density) < Real(1e-12),
+          "HLLC reduces to the physical flux for equal states");
+    check(std::fabs(f0.momentum - fe.momentum) < Real(1e-12),
+          "HLLC equal-state momentum flux matches");
+    check(std::fabs(f0.energy - fe.energy) < Real(1e-12),
+          "HLLC equal-state energy flux matches");
+
+    const int cells = 100;
+    const Real dx = Real(1) / static_cast<Real>(cells);
+    std::vector<EulerState> state(static_cast<sph::Size>(cells));
+    for (int i = 0; i < cells; ++i) {
+        const Real x = (static_cast<Real>(i) + Real(0.5)) * dx;
+        PrimitiveState p;
+        p.density = x < Real(0.5) ? Real(1) : Real(0.125);
+        p.velocity = Real(0);
+        p.pressure = x < Real(0.5) ? Real(1) : Real(0.1);
+        state[static_cast<sph::Size>(i)] = euler_conserved(p, gamma);
+    }
+    Real initial_mass = Real(0);
+    for (int i = 0; i < cells; ++i) {
+        initial_mass += euler_primitive(state[static_cast<sph::Size>(i)],
+                                        gamma).density * dx;
+    }
+
+    const Real dt = Real(0.002);
+    for (int step = 0; step < 100; ++step) {
+        std::vector<Real> rho(static_cast<sph::Size>(cells));
+        std::vector<Real> vel(static_cast<sph::Size>(cells));
+        std::vector<Real> pre(static_cast<sph::Size>(cells));
+        for (int i = 0; i < cells; ++i) {
+            const PrimitiveState p =
+                euler_primitive(state[static_cast<sph::Size>(i)], gamma);
+            rho[static_cast<sph::Size>(i)] = p.density;
+            vel[static_cast<sph::Size>(i)] = p.velocity;
+            pre[static_cast<sph::Size>(i)] = p.pressure;
+        }
+        auto at = [&](const std::vector<Real>& q, int i) {
+            if (i < 0) i = 0;
+            if (i >= cells) i = cells - 1;
+            return q[static_cast<sph::Size>(i)];
+        };
+        std::vector<EulerState> flux(static_cast<sph::Size>(cells + 1));
+        for (int face = 0; face <= cells; ++face) {
+            PrimitiveState left;
+            PrimitiveState right;
+            if (face == 0 || face == cells) {
+                const int cell = face == 0 ? 0 : cells - 1;
+                left = right = euler_primitive(
+                    state[static_cast<sph::Size>(cell)], gamma);
+            } else {
+                const int l = face - 1;
+                const int r = face;
+                left.density = limit_linear(at(rho, l - 1), at(rho, l),
+                                            at(rho, l + 1),
+                                            FluxLimiter::Minmod).right_face;
+                left.velocity = limit_linear(at(vel, l - 1), at(vel, l),
+                                             at(vel, l + 1),
+                                             FluxLimiter::Minmod).right_face;
+                left.pressure = limit_linear(at(pre, l - 1), at(pre, l),
+                                             at(pre, l + 1),
+                                             FluxLimiter::Minmod).right_face;
+                right.density = limit_linear(at(rho, r - 1), at(rho, r),
+                                             at(rho, r + 1),
+                                             FluxLimiter::Minmod).left_face;
+                right.velocity = limit_linear(at(vel, r - 1), at(vel, r),
+                                              at(vel, r + 1),
+                                              FluxLimiter::Minmod).left_face;
+                right.pressure = limit_linear(at(pre, r - 1), at(pre, r),
+                                              at(pre, r + 1),
+                                              FluxLimiter::Minmod).left_face;
+            }
+            if (left.density < Real(1e-12)) left.density = Real(1e-12);
+            if (right.density < Real(1e-12)) right.density = Real(1e-12);
+            if (left.pressure < Real(1e-12)) left.pressure = Real(1e-12);
+            if (right.pressure < Real(1e-12)) right.pressure = Real(1e-12);
+            flux[static_cast<sph::Size>(face)] = hllc_flux(
+                euler_conserved(left, gamma),
+                euler_conserved(right, gamma), gamma);
+        }
+        for (int i = 0; i < cells; ++i) {
+            const EulerState& fl = flux[static_cast<sph::Size>(i)];
+            const EulerState& fr = flux[static_cast<sph::Size>(i + 1)];
+            state[static_cast<sph::Size>(i)].density -= dt / dx * (fr.density - fl.density);
+            state[static_cast<sph::Size>(i)].momentum -= dt / dx * (fr.momentum - fl.momentum);
+            state[static_cast<sph::Size>(i)].energy -= dt / dx * (fr.energy - fl.energy);
+        }
+    }
+
+    Real final_mass = Real(0);
+    Real min_density = Real(1e30);
+    Real max_density = Real(0);
+    Real min_pressure = Real(1e30);
+    Real max_pressure = Real(0);
+    for (int i = 0; i < cells; ++i) {
+        const PrimitiveState p =
+            euler_primitive(state[static_cast<sph::Size>(i)], gamma);
+        check(std::isfinite(p.density) && p.density > Real(0),
+              "Sod tube density stays positive and finite");
+        check(std::isfinite(p.pressure) && p.pressure >= Real(0),
+              "Sod tube pressure stays non-negative and finite");
+        final_mass += p.density * dx;
+        if (p.density < min_density) min_density = p.density;
+        if (p.density > max_density) max_density = p.density;
+        if (p.pressure < min_pressure) min_pressure = p.pressure;
+        if (p.pressure > max_pressure) max_pressure = p.pressure;
+    }
+    check(std::fabs(final_mass - initial_mass) < Real(1e-10),
+          "Sod tube conserves mass");
+    check(min_density < Real(0.2) && max_density > Real(0.9),
+          "Sod tube develops the expected density spread");
+    check(min_pressure < Real(0.2) && max_pressure > Real(0.9),
+          "Sod tube develops the expected pressure spread");
+}
 void test_solver_integration() {
     const sph::Domain domain(sph::Vec3(0, 0, 0), sph::Vec3(1, 1, 1),
                              sph::Vec3i(0, 0, 0));
@@ -296,6 +421,7 @@ int main() {
     test_weno5();
     test_flux_limiters();
     test_dg_advection();
+    test_hllc_riemann();
     test_solver_integration();
 
     if (failures != 0) {
