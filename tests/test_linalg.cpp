@@ -3,8 +3,10 @@
 #include <stdexcept>
 #include <vector>
 
+#include "sph/backend/serial_backend.hpp"
 #include "sph/core/types.hpp"
 #include "sph/linalg/iterative_solver.hpp"
+#include "sph/linalg/csr_matrix.hpp"
 #include "sph/linalg/sparse_matrix.hpp"
 
 namespace {
@@ -311,6 +313,62 @@ void test_zero_rhs() {
     }
 }
 
+void test_csr_matrix() {
+    using Backend = sph::backend::SerialBackend;
+    sph::linalg::SparseMatrixBuilder builder(3, 4);
+    builder.add(0, 1, sph::Real(2));
+    builder.add(0, 3, sph::Real(3));
+    builder.add(2, 0, sph::Real(4));
+    builder.add(2, 1, sph::Real(5));
+    builder.add(2, 2, sph::Real(6));
+    builder.add(2, 1, sph::Real(7));
+
+    const sph::linalg::CsrMatrix<Backend> matrix =
+        sph::linalg::CsrMatrix<Backend>::from_builder(builder);
+    check(matrix.rows() == 3, "CSR row count");
+    check(matrix.columns() == 4, "CSR column count");
+    check(matrix.nonzeros() == 5, "CSR duplicate entries are merged");
+    check(matrix.row_offsets()[0] == 0 && matrix.row_offsets()[1] == 2 &&
+              matrix.row_offsets()[2] == 2 && matrix.row_offsets()[3] == 5,
+          "CSR row offsets include an empty row");
+    check(matrix.column_indices()[2] == 0 &&
+              matrix.column_indices()[3] == 1 &&
+              matrix.column_indices()[4] == 2,
+          "CSR columns are sorted per row");
+    check(matrix.values()[3] == sph::Real(12),
+          "CSR duplicate values are summed");
+
+    auto x = Backend::make_view<sph::Real>(4);
+    x[0] = sph::Real(1);
+    x[1] = sph::Real(2);
+    x[2] = sph::Real(3);
+    x[3] = sph::Real(4);
+    auto y = Backend::make_view<sph::Real>(3);
+    matrix.multiply(x, y);
+    check(y[0] == sph::Real(16), "CSR multiply row 0");
+    check(y[1] == sph::Real(0), "CSR multiply empty row");
+    check(y[2] == sph::Real(46), "CSR multiply row 2");
+
+    auto short_x = Backend::make_view<sph::Real>(3);
+    bool rejected = false;
+    try {
+        matrix.multiply(short_x, y);
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    check(rejected, "CSR multiply rejects a short input");
+
+    rejected = false;
+    try {
+        sph::linalg::CsrMatrix<Backend> bad(
+            2, 2, std::vector<sph::Index>{0, 1}, std::vector<sph::Index>{0},
+            std::vector<sph::Real>{1});
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    check(rejected, "CSR constructor rejects inconsistent offsets");
+}
+
 } // namespace
 
 int main() {
@@ -324,6 +382,7 @@ int main() {
     test_ssor_smoother();
     test_ilu0_rejects_missing_diagonal();
     test_zero_rhs();
+    test_csr_matrix();
 
     if (failures != 0) {
         std::cerr << failures << " linear algebra checks failed\n";

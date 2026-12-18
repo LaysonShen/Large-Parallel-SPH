@@ -71,10 +71,10 @@
 
 ### 任务
 
-- [ ] `include/sph/linalg/sparse_matrix.hpp`
-  - [ ] CSR 稀疏矩阵与向量。
-  - [ ] host/device 双路径，使用 `Backend::View`。
-  - [ ] 行、列、值三元组组装。
+- [x] `include/sph/linalg/sparse_matrix.hpp`
+  - [x] CSR 稀疏矩阵与向量（`CsrMatrix<Backend>`，行偏移/列索引/值均为 `Backend::View`）。
+  - [x] host/device 双路径，使用 `Backend::View`（宿主端组装后上传，SpMV 通过 `Backend::for_each`）。
+  - [x] 行、列、值三元组组装（`SparseMatrixBuilder`，重复项求和）。
 - [ ] `include/sph/linalg/iterative_solver.hpp`
   - [x] CG（SPD）。
   - [x] BiCGSTAB（非对称）。

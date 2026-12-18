@@ -24,6 +24,7 @@
 #include "sph/linalg/iterative_solver.hpp"
 #include "sph/linalg/preconditioner.hpp"
 #include "sph/linalg/sparse_matrix.hpp"
+#include "sph/linalg/csr_matrix.hpp"
 #include "sph/linalg/distributed_matrix.hpp"
 #include "sph/linalg/distributed_solver.hpp"
 #include "sph/io/config.hpp"
