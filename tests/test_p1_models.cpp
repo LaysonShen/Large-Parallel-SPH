@@ -265,6 +265,39 @@ void test_dg2d() {
     check(std::log(coarse / fine) / std::log(Real(2)) > Real(1),
           "DG2D converges faster than first order");
 }
+void test_dg_sph_coupling() {
+    using namespace sph::math;
+    const Real pi = Real(3.14159265358979323846);
+    Dg2DAdvection dg(8, 8, Real(0.125), Real(0.125), sph::Vec3(0, 0, 0), 1);
+    std::vector<Vec3> positions;
+    std::vector<Real> values;
+    for (int j = 0; j < dg.ny(); ++j) {
+        for (int i = 0; i < dg.nx(); ++i) {
+            const Real x = (static_cast<Real>(i) + Real(0.5)) * dg.dx();
+            const Real y = (static_cast<Real>(j) + Real(0.5)) * dg.dy();
+            positions.push_back(Vec3(x, y, 0));
+            values.push_back(std::sin(Real(2) * pi * x) *
+                             std::cos(Real(2) * pi * y));
+        }
+    }
+    deposit_particles(dg, positions, values);
+    const std::vector<Real> round_trip = interpolate_particles(dg, positions);
+    Real max_error = Real(0);
+    for (sph::Size i = 0; i < values.size(); ++i) {
+        const Real error = std::fabs(values[i] - round_trip[i]);
+        if (error > max_error) max_error = error;
+    }
+    check(max_error < Real(1e-12),
+          "particle/DG transfer is exact at cell centers");
+
+    bool threw = false;
+    try {
+        deposit_particles(dg, positions, std::vector<Real>(1, Real(0)));
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    check(threw, "particle/DG transfer checks matching sizes");
+}
 void test_dg2d_limiter() {
     using namespace sph::math;
     Dg2DAdvection step(10, 10, Real(0.1), Real(0.1), sph::Vec3(1, 0, 0), 1);
@@ -1120,6 +1153,7 @@ int main() {
     test_spatial_operators();
     test_dg2d();
     test_dg2d_limiter();
+    test_dg_sph_coupling();
     test_wall_function_coupling();
     test_boundary_force();
     test_implicit_viscosity();

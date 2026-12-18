@@ -37,6 +37,8 @@ public:
     int nx() const { return nx_; }
     int ny() const { return ny_; }
     int order() const { return order_; }
+    Real dx() const { return dx_; }
+    Real dy() const { return dy_; }
     int components() const { return stride_; }
 
     Real& coefficient(int i, int j, int k) {

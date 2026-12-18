@@ -33,6 +33,7 @@
 #include "sph/io/vtp_writer.hpp"
 #include "sph/math/dg1d.hpp"
 #include "sph/math/dg2d.hpp"
+#include "sph/math/dg_sph_coupling.hpp"
 #include "sph/math/discretization.hpp"
 #include "sph/math/euler1d.hpp"
 #include "sph/math/kernel.hpp"
