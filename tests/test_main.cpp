@@ -666,7 +666,57 @@ TEST(naca0012_flow_force_smoke) {
     CHECK(scene.particles.size() > 0);
     CHECK(scene.domain.axis_active(0));
 }
-TEST(dam_break_smoke_test) {
+TEST(cylinder_flow_force_smoke) {
+    std::istringstream in(
+        "scene = cylinder_flow\n"
+        "dimension = 2\n"
+        "spacing = 0.05\n"
+        "h = 0.1\n"
+        "rho0 = 1000\n"
+        "c0 = 20\n"
+        "alpha = 0.1\n"
+        "domain_min = 0 -0.5 0\n"
+        "domain_max = 1.0 0.5 0\n"
+        "periodic = 0 0 0\n"
+        "obstacle_diameter = 0.1\n"
+        "obstacle_center = 0.3 0 0\n"
+        "inflow_velocity = 1 0 0\n"
+        "boundary_layers = 1\n");
+    const sph::io::Config cfg = sph::io::Config::parse(in);
+    auto scene = sph::sim::make_scene<B>(cfg);
+    scene.params.kinematic_viscosity = Real(0.01);
+    sph::physics::SphSolver<B> solver(scene.domain, scene.params);
+    solver.particles() = scene.particles;
+    sph::boundary::BoundaryConditions boundaries;
+    boundaries.x_min = sph::boundary::FaceBoundary::inlet(
+        sph::Vec3(Real(1), Real(0), Real(0)));
+    boundaries.x_max = sph::boundary::FaceBoundary::outlet();
+    boundaries.y_min =
+        sph::boundary::FaceBoundary::far_field(sph::Vec3(1, 0, 0));
+    boundaries.y_max =
+        sph::boundary::FaceBoundary::far_field(sph::Vec3(1, 0, 0));
+    solver.set_boundary_conditions(boundaries);
+    solver.reset_density();
+    for (int step = 0; step < 100; ++step) solver.step(Real(1e-4));
+
+    const sph::Vec3 center(Real(0.3), Real(0), Real(0));
+    const sph::physics::BoundaryRegion region(center, Real(0.15));
+    const sph::physics::HydrodynamicForce force =
+        sph::physics::boundary_hydrodynamic_force<B>(
+            solver.particles(), solver.cells(), solver.domain(), scene.params.h,
+            2, scene.params.kinematic_viscosity,
+            sph::math::ViscosityScheme::Standard, center, nullptr, &region,
+            false);
+    const Real diameter = Real(0.1);
+    const Real cd = sph::physics::drag_coefficient(
+        force.force, scene.params.rho0, Real(1), diameter);
+    const Real cl = sph::physics::lift_coefficient(
+        force.force, scene.params.rho0, Real(1), diameter);
+    CHECK(std::isfinite(cd));
+    CHECK(std::isfinite(cl));
+    CHECK(cd > Real(0));
+    CHECK(std::fabs(cl) < std::fabs(cd));
+}TEST(dam_break_smoke_test) {
     std::istringstream in(
         "dimension = 2\n"
         "spacing = 0.02\n"
