@@ -10,13 +10,17 @@
 namespace sph {
 namespace math {
 
+enum class EulerFlux { Hllc, Hll, Rusanov, Roe };
+
 // One-dimensional finite-volume Euler solver with WENO5 reconstruction and
 // HLLC interface fluxes.  Periodic boundaries; the first-order path is kept
 // for comparison and as a positivity fallback.
 class Euler1dSolver {
 public:
-    Euler1dSolver(int cells, Real length, Real gamma = Real(1.4))
+    Euler1dSolver(int cells, Real length, Real gamma = Real(1.4),
+                  EulerFlux flux = EulerFlux::Hllc)
         : cells_(cells), dx_(length / static_cast<Real>(cells)), gamma_(gamma),
+          flux_(flux),
           state_(static_cast<std::size_t>(cells)),
           stage_(static_cast<std::size_t>(cells)),
           next_(static_cast<std::size_t>(cells)) {
@@ -28,6 +32,8 @@ public:
     int size() const { return cells_; }
     Real dx() const { return dx_; }
     Real gamma() const { return gamma_; }
+    EulerFlux flux() const { return flux_; }
+    void set_flux(EulerFlux value) { flux_ = value; }
 
     EulerState& state(int cell) { return state_[static_cast<std::size_t>(cell)]; }
     const EulerState& state(int cell) const {
@@ -110,7 +116,8 @@ private:
                 left = values[static_cast<std::size_t>(wrap(face - 1))];
                 right = values[static_cast<std::size_t>(wrap(face))];
             }
-            flux[static_cast<std::size_t>(face)] = hllc_flux(left, right, gamma_);
+            flux[static_cast<std::size_t>(face)] =
+                numerical_flux(left, right);
         }
         for (int i = 0; i < cells_; ++i) {
             const std::size_t k = static_cast<std::size_t>(i);
@@ -122,13 +129,31 @@ private:
         }
     }
 
-    static void repair(EulerState& value) {
+    EulerState numerical_flux(const EulerState& left,
+                              const EulerState& right) const {
+        switch (flux_) {
+        case EulerFlux::Hll: return hll_flux(left, right, gamma_);
+        case EulerFlux::Rusanov: return rusanov_flux(left, right, gamma_);
+        case EulerFlux::Roe: return roe_flux(left, right, gamma_);
+        case EulerFlux::Hllc: break;
+        }
+        return hllc_flux(left, right, gamma_);
+    }
+
+    void repair(EulerState& value) const {
         if (value.density < Real(1e-12)) value.density = Real(1e-12);
+        const PrimitiveState primitive = euler_primitive(value, gamma_);
+        if (primitive.pressure < Real(1e-12)) {
+            value.energy = Real(1e-12) / (gamma_ - Real(1)) +
+                           Real(0.5) * value.momentum * value.momentum /
+                               value.density;
+        }
     }
 
     int cells_;
     Real dx_;
     Real gamma_;
+    EulerFlux flux_;
     std::vector<EulerState> state_;
     std::vector<EulerState> stage_;
     std::vector<EulerState> next_;

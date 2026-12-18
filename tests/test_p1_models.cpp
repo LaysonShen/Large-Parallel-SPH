@@ -605,6 +605,28 @@ void test_euler1d_weno_hllc() {
 
     check(maximum_jump(high_order) > maximum_jump(first_order),
           "WENO5 sharpens Sod discontinuities versus first order");
+
+    const EulerFlux flux_kinds[4] = {EulerFlux::Hllc, EulerFlux::Hll,
+                                     EulerFlux::Rusanov, EulerFlux::Roe};
+    bool flux_checks = true;
+    for (int kind = 0; kind < 4; ++kind) {
+        Euler1dSolver scheme(cells, length, gamma, flux_kinds[kind]);
+        initialize(scheme);
+        const EulerState initial = totals(scheme);
+        for (int step = 0; step < 100; ++step) scheme.step(dt, true);
+        const EulerState final = totals(scheme);
+        flux_checks = flux_checks &&
+                      std::fabs(final.density - initial.density) < Real(1e-10) &&
+                      std::fabs(final.momentum - initial.momentum) < Real(1e-10) &&
+                      std::fabs(final.energy - initial.energy) < Real(1e-10);
+        for (int i = 0; i < cells; ++i) {
+            const PrimitiveState state = scheme.primitive(i);
+            flux_checks = flux_checks && state.density > Real(0) &&
+                          state.pressure > Real(0);
+        }
+    }
+    check(flux_checks,
+          "HLLC/HLL/Rusanov/Roe Euler fluxes conserve and stay positive");
 }
 void test_density_diffusion() {
     const Real h = Real(0.1);
