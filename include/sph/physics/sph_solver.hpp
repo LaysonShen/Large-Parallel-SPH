@@ -48,6 +48,7 @@ public:
         Real cfl;
         Vec3 gravity;
         math::DensityScheme density_scheme;
+        Real density_diffusion;
         math::PressureGradientScheme pressure_gradient_scheme;
         Real kinematic_viscosity;
         math::ViscosityScheme viscosity_scheme;
@@ -80,6 +81,7 @@ public:
               gamma(Real(7)), alpha(Real(0.1)), restitution(Real(0.3)),
               cfl(Real(0.25)), gravity(Real(0), Real(-9.81), Real(0)),
               density_scheme(math::DensityScheme::Summation),
+              density_diffusion(Real(0)),
               pressure_gradient_scheme(math::PressureGradientScheme::Symmetric),
               kinematic_viscosity(Real(0)),
               viscosity_scheme(math::ViscosityScheme::Standard),
@@ -276,6 +278,8 @@ private:
         const neighbor::CellList<Backend> cells = cells_;
         const Domain domain = domain_;
         const Real h = params_.h;
+        const Real c0 = params_.c0;
+        const Real delta = params_.density_diffusion;
         const Real rho_floor = params_.rho0 * Real(1e-6);
         const int dimension = params_.dimension;
 
@@ -292,7 +296,11 @@ private:
                 const Vec3 r = domain.minimum_image(pi - pos(jj));
                 const Real rn = norm(r);
                 if (rn > Real(1e-12) && rn < kernel.support_radius()) {
-                    rate += mass(jj) * dot(vi - vel(jj), kernel.gradient(r));
+                    const Vec3 grad = kernel.gradient(r);
+                    rate += mass(jj) * dot(vi - vel(jj), grad);
+                    rate += math::density_diffusion_pair(
+                        density(i), density(jj), mass(jj), r, grad, h, c0,
+                        delta);
                 }
             });
 

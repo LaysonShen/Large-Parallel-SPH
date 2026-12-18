@@ -608,8 +608,8 @@ TEST(naca0012_flow_force_smoke) {
     boundaries.x_min = sph::boundary::FaceBoundary::inlet(
         sph::Vec3(Real(1), Real(0), Real(0)));
     boundaries.x_max = sph::boundary::FaceBoundary::outlet();
-    boundaries.y_min = sph::boundary::FaceBoundary::no_slip_wall();
-    boundaries.y_max = sph::boundary::FaceBoundary::no_slip_wall();
+    boundaries.y_min = sph::boundary::FaceBoundary::far_field(sph::Vec3(1, 0, 0));
+    boundaries.y_max = sph::boundary::FaceBoundary::far_field(sph::Vec3(1, 0, 0));
     solver.set_boundary_conditions(boundaries);
     solver.reset_density();
     for (int step = 0; step < 100; ++step) solver.step(Real(1e-4));

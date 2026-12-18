@@ -68,6 +68,7 @@ int run(const std::string& path) {
     auto scene = sph::sim::make_scene<Backend>(cfg);
     scene.params.density_scheme =
         sph::math::parse_density_scheme(cfg.string("density_scheme", "summation"));
+    scene.params.density_diffusion = cfg.real("density_diffusion", sph::Real(0));
     scene.params.pressure_gradient_scheme =
         sph::math::parse_pressure_gradient_scheme(
             cfg.string("pressure_gradient_scheme", "symmetric"));

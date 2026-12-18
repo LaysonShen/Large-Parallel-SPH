@@ -532,6 +532,24 @@ void test_boundary_force() {
                     Real(1)) < Real(1e-12),
           "drag coefficient uses the standard normalization");
 }
+void test_density_diffusion() {
+    const Real h = Real(0.1);
+    const sph::math::CubicSpline kernel(h, 1);
+    const Vec3 r(Real(-0.05), 0, 0);
+    const Vec3 grad = kernel.gradient(r);
+    const Real gain = sph::math::density_diffusion_pair(
+        Real(1), Real(2), Real(1), r, grad, h, Real(1), Real(0.1));
+    const Real loss = sph::math::density_diffusion_pair(
+        Real(2), Real(1), Real(1), r, grad, h, Real(1), Real(0.1));
+    check(gain > Real(0),
+          "density diffusion raises a light particle beside a dense one");
+    check(loss < Real(0),
+          "density diffusion lowers a dense particle beside a light one");
+    check(sph::math::density_diffusion_pair(
+              Real(1), Real(2), Real(1), r, grad, h, Real(1), Real(0)) ==
+              Real(0),
+          "zero delta disables density diffusion");
+}
 void test_implicit_viscosity() {
     const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 0, 0),
                              sph::Vec3i(1, 0, 0));
@@ -1382,6 +1400,7 @@ int main() {
     test_aerodynamic_metrics();
     test_pressure_projection();
     test_wall_function_coupling();
+    test_density_diffusion();
     test_boundary_force();
     test_implicit_viscosity();
     test_turbulence_transport();

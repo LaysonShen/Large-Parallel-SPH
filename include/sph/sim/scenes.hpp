@@ -337,34 +337,14 @@ Scene<Backend> make_naca0012_flow(const io::Config& cfg) {
     const Vec3 hi = cfg.vec3("domain_max",
                             Vec3(Real(2), Real(0.5), Real(0)));
     const Vec3i periodic = cfg.vec3i("periodic", Vec3i(0, 0, 0));
-    const int layers = std::max(1, cfg.integer("boundary_layers", 2));
-    const Real wall_thickness = Real(layers) * spacing;
     const Vec3 inflow =
         cfg.vec3("inflow_velocity", Vec3(Real(1), Real(0), Real(0)));
 
     Scene<Backend> scene;
     scene.domain = Domain(lo, hi, periodic);
-    const Domain domain = scene.domain;
-
-    auto is_wall = [&](const Vec3& p) {
-        for (int axis = 0; axis < 3; ++axis) {
-            if (!domain.axis_active(axis) || domain.is_periodic(axis)) continue;
-            const Real c = detail::axis_coord(p, axis);
-            const Real l = detail::axis_coord(lo, axis);
-            const Real u = detail::axis_coord(hi, axis);
-            if (c < l + wall_thickness || c > u - wall_thickness) return true;
-        }
-        return false;
-    };
-
     const preprocess::BoxRegion domain_box(lo, hi);
     const std::vector<Vec3> lattice =
         preprocess::generate_lattice(domain_box, spacing, 2, lo);
-
-    std::vector<Vec3> boundary_positions;
-    for (Size i = 0; i < lattice.size(); ++i) {
-        if (is_wall(lattice[i])) boundary_positions.push_back(lattice[i]);
-    }
 
     std::vector<Vec3> profile = preprocess::naca0012_surface(
         std::max(8, cfg.integer("surface_points", 80)), chord);
@@ -372,16 +352,12 @@ Scene<Backend> make_naca0012_flow(const io::Config& cfg) {
         profile[i] = detail::rotate_z(profile[i], rotation) + leading_edge;
     }
     profile.push_back(profile.front());
-    const std::vector<Vec3> profile_particles =
+    const std::vector<Vec3> boundary_positions =
         preprocess::sample_polyline(profile, spacing);
-    boundary_positions.insert(boundary_positions.end(),
-                              profile_particles.begin(),
-                              profile_particles.end());
 
     std::vector<Vec3> fluid_positions;
     for (Size i = 0; i < lattice.size(); ++i) {
         const Vec3 p = lattice[i];
-        if (is_wall(p)) continue;
         if (detail::inside_naca0012(p, leading_edge, chord, rotation,
                                     Real(0.75) * spacing)) {
             continue;
