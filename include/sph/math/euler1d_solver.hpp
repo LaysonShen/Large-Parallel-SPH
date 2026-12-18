@@ -5,6 +5,7 @@
 
 #include "sph/core/types.hpp"
 #include "sph/math/euler1d.hpp"
+#include "sph/math/limiters.hpp"
 #include "sph/math/weno.hpp"
 
 namespace sph {
@@ -12,6 +13,7 @@ namespace math {
 
 enum class EulerFlux { Hllc, Hll, Rusanov, Roe };
 enum class EulerBoundary { Periodic, Transmissive };
+enum class EulerReconstruction { FirstOrder, Muscl, Weno5 };
 
 // One-dimensional finite-volume Euler solver with WENO5 reconstruction and
 // HLLC interface fluxes.  Periodic boundaries; the first-order path is kept
@@ -20,9 +22,12 @@ class Euler1dSolver {
 public:
     Euler1dSolver(int cells, Real length, Real gamma = Real(1.4),
                   EulerFlux flux = EulerFlux::Hllc,
-                  EulerBoundary boundary = EulerBoundary::Periodic)
+                  EulerBoundary boundary = EulerBoundary::Periodic,
+                  EulerReconstruction reconstruction = EulerReconstruction::Weno5,
+                  FluxLimiter limiter = FluxLimiter::Minmod)
         : cells_(cells), dx_(length / static_cast<Real>(cells)), gamma_(gamma),
-          flux_(flux), boundary_(boundary),
+          flux_(flux), boundary_(boundary), reconstruction_(reconstruction),
+          limiter_(limiter),
           state_(static_cast<std::size_t>(cells)),
           stage_(static_cast<std::size_t>(cells)),
           next_(static_cast<std::size_t>(cells)) {
@@ -38,6 +43,10 @@ public:
     void set_flux(EulerFlux value) { flux_ = value; }
     EulerBoundary boundary() const { return boundary_; }
     void set_boundary(EulerBoundary value) { boundary_ = value; }
+    EulerReconstruction reconstruction() const { return reconstruction_; }
+    void set_reconstruction(EulerReconstruction value) { reconstruction_ = value; }
+    FluxLimiter limiter() const { return limiter_; }
+    void set_limiter(FluxLimiter value) { limiter_ = value; }
 
     EulerState& state(int cell) { return state_[static_cast<std::size_t>(cell)]; }
     const EulerState& state(int cell) const {
@@ -92,6 +101,26 @@ private:
     }
 
     PrimitiveState reconstructed(int cell, bool left_biased) const {
+        if (reconstruction_ == EulerReconstruction::Muscl) {
+            const PrimitiveState left = primitive(sample_index(cell - 1));
+            const PrimitiveState center = primitive(cell);
+            const PrimitiveState right = primitive(sample_index(cell + 1));
+            const LinearReconstruction rho = limit_linear(
+                left.density, center.density, right.density, limiter_);
+            const LinearReconstruction velocity = limit_linear(
+                left.velocity, center.velocity, right.velocity, limiter_);
+            const LinearReconstruction pressure = limit_linear(
+                left.pressure, center.pressure, right.pressure, limiter_);
+            PrimitiveState result;
+            result.density = left_biased ? rho.right_face : rho.left_face;
+            result.velocity =
+                left_biased ? velocity.right_face : velocity.left_face;
+            result.pressure =
+                left_biased ? pressure.right_face : pressure.left_face;
+            if (result.density < Real(1e-12)) result.density = Real(1e-12);
+            if (result.pressure < Real(1e-12)) result.pressure = Real(1e-12);
+            return result;
+        }
         Real rho[5];
         Real velocity[5];
         Real pressure[5];
@@ -118,7 +147,7 @@ private:
         for (int face = 0; face <= cells_; ++face) {
             EulerState left;
             EulerState right;
-            if (high_order) {
+            if (high_order && reconstruction_ != EulerReconstruction::FirstOrder) {
                 left = euler_conserved(reconstructed(face - 1, true), gamma_);
                 right = euler_conserved(reconstructed(face, false), gamma_);
             } else {
@@ -164,6 +193,8 @@ private:
     Real gamma_;
     EulerFlux flux_;
     EulerBoundary boundary_;
+    EulerReconstruction reconstruction_;
+    FluxLimiter limiter_;
     std::vector<EulerState> state_;
     std::vector<EulerState> stage_;
     std::vector<EulerState> next_;

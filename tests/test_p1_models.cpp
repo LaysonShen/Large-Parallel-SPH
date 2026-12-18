@@ -628,6 +628,36 @@ void test_euler1d_weno_hllc() {
     check(flux_checks,
           "HLLC/HLL/Rusanov/Roe Euler fluxes conserve and stay positive");
 
+    const FluxLimiter limiters[7] = {
+        FluxLimiter::Minmod, FluxLimiter::Superbee, FluxLimiter::VanLeer,
+        FluxLimiter::Mc, FluxLimiter::Osher, FluxLimiter::Koren,
+        FluxLimiter::VanAlbada};
+    bool muscl_positive = true;
+    Real minmod_jump = Real(0);
+    for (int kind = 0; kind < 7; ++kind) {
+        Euler1dSolver muscl(cells, length, gamma, EulerFlux::Hllc,
+                            EulerBoundary::Transmissive,
+                            EulerReconstruction::Muscl, limiters[kind]);
+        initialize(muscl);
+        for (int step = 0; step < 100; ++step) muscl.step(dt, true);
+        for (int i = 0; i < cells; ++i) {
+            const PrimitiveState state = muscl.primitive(i);
+            muscl_positive = muscl_positive && std::isfinite(state.density) &&
+                             std::isfinite(state.pressure) &&
+                             state.density > Real(0) && state.pressure > Real(0);
+        }
+        if (limiters[kind] == FluxLimiter::Minmod) {
+            minmod_jump = maximum_jump(muscl);
+        }
+    }
+    Euler1dSolver first_100(cells, length, gamma, EulerFlux::Hllc,
+                            EulerBoundary::Transmissive,
+                            EulerReconstruction::FirstOrder);
+    initialize(first_100);
+    for (int step = 0; step < 100; ++step) first_100.step(dt, false);
+    check(muscl_positive, "all MUSCL limiters keep Euler states positive");
+    check(minmod_jump > maximum_jump(first_100),
+          "MUSCL sharpens Sod discontinuities versus first order");
     Euler1dSolver open_tube(cells, length, gamma, EulerFlux::Hllc,
                             EulerBoundary::Transmissive);
     initialize(open_tube);
