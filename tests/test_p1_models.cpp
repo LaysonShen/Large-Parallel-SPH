@@ -2077,9 +2077,44 @@ void test_ghost_fluid_boundary() {
           "dynamic boundary solver pushes a fluid particle away from the wall");
 }
 
+void test_outlet_sponge() {
+    const sph::Domain domain(sph::Vec3(0, 0, 0), sph::Vec3(1, 1, 0),
+                             sph::Vec3i(0, 0, 0));
+    sph::physics::SphSolver<B>::Params params;
+    params.dimension = 2;
+    params.rho0 = Real(1000);
+    params.outlet_sponge = true;
+    params.outlet_sponge_width = Real(0.2);
+    params.outlet_sponge_strength = Real(10);
+    sph::physics::SphSolver<B> solver(domain, params);
+    sph::boundary::BoundaryConditions boundaries;
+    boundaries.x_max =
+        sph::boundary::FaceBoundary::outlet(sph::Vec3(Real(2), Real(0), Real(0)));
+    solver.set_boundary_conditions(boundaries);
+    sph::ParticleSet<B>& particles = solver.particles();
+    particles.resize(2);
+    particles.position[0] = sph::Vec3(Real(0.95), Real(0.5), Real(0));
+    particles.density[0] = Real(2000);
+    particles.material[0] = sph::material_fluid;
+    particles.position[1] = sph::Vec3(Real(0.5), Real(0.5), Real(0));
+    particles.density[1] = Real(2000);
+    particles.material[1] = sph::material_fluid;
+
+    solver.apply_outlet_sponge(Real(1e-3));
+    check(particles.density[0] > Real(1000) &&
+              particles.density[0] < Real(2000),
+          "outlet sponge relaxes density toward rest density");
+    check(particles.velocity[0].x > Real(0),
+          "outlet sponge relaxes velocity toward the outlet state");
+    check(particles.density[1] == Real(2000) &&
+              particles.velocity[1].x == Real(0),
+          "outlet sponge leaves particles outside the layer unchanged");
+}
+
 int main() {
     test_boundary_faces();
     test_ghost_fluid_boundary();
+    test_outlet_sponge();
     test_discretization_parsing();
     test_smagorinsky();
     test_turbulence_models();

@@ -82,6 +82,9 @@ public:
         linalg::PreconditionerKind implicit_viscosity_preconditioner;
         linalg::SolverOptions implicit_viscosity_options;
         bool ghost_fluid_boundary;
+        bool outlet_sponge;
+        Real outlet_sponge_width;
+        Real outlet_sponge_strength;
         bool dg_density_filter;
         Real dg_filter_strength;
         int dg_cells_x;
@@ -116,7 +119,8 @@ public:
               implicit_viscosity_preconditioner(
                   linalg::PreconditionerKind::IluZero),
               implicit_viscosity_options(), ghost_fluid_boundary(false),
-              dg_density_filter(false),
+              outlet_sponge(false), outlet_sponge_width(Real(0.1)),
+              outlet_sponge_strength(Real(10)), dg_density_filter(false),
               dg_filter_strength(Real(0.5)), dg_cells_x(8), dg_cells_y(8),
               dg_velocity(), implicit_pressure(false),
               implicit_pressure_solver(linalg::SolverKind::BiCGSTAB),
@@ -204,6 +208,56 @@ public:
                                strength * filtered[i];
             }
         }
+    }
+    // Sponge layer at outlet faces: relax density toward the rest value and
+    // velocity toward the prescribed outlet state so acoustic waves leave the
+    // domain instead of reflecting off the hard boundary clamp.
+    void apply_outlet_sponge(Real dt) {
+        if (!params_.outlet_sponge || dt <= Real(0) ||
+            params_.outlet_sponge_width <= Real(0) ||
+            params_.outlet_sponge_strength <= Real(0)) {
+            return;
+        }
+        const Size n = particles_.local_count;
+        if (n == 0) return;
+        const Vec3View pos = particles_.position;
+        const Vec3View vel = particles_.velocity;
+        const RealView density = particles_.density;
+        const IndexView material = particles_.material;
+        const Domain domain = domain_;
+        const boundary::BoundaryConditions boundaries = boundary_conditions_;
+        const Real rho0 = params_.rho0;
+        const Real width = params_.outlet_sponge_width;
+        const Real strength = params_.outlet_sponge_strength;
+        const int dimension = params_.dimension;
+
+        Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
+            if (material(i) == material_boundary) return;
+            const Vec3 pi = pos(i);
+            for (int axis = 0; axis < dimension; ++axis) {
+                if (domain.is_periodic(axis)) continue;
+                for (int side = 0; side < 2; ++side) {
+                    const bool upper = side == 1;
+                    const boundary::FaceBoundary face =
+                        boundaries.face(axis, upper);
+                    if (face.kind != boundary::BoundaryKind::Outlet) continue;
+                    const Real wall = boundary::component(
+                        upper ? domain.upper : domain.lower, axis);
+                    const Real inward = upper ? Real(-1) : Real(1);
+                    Real distance =
+                        (boundary::component(pi, axis) - wall) * inward;
+                    if (distance < Real(0)) distance = Real(0);
+                    if (distance >= width) continue;
+                    const Real taper = Real(1) - distance / width;
+                    Real blend = dt * strength * taper * taper;
+                    if (blend > Real(1)) blend = Real(1);
+                    density(i) += blend * (rho0 - density(i));
+                    const Vec3 target = face.velocity;
+                    const Vec3 change = target - vel(i);
+                    vel(i) += change * blend;
+                }
+            }
+        });
     }
     Real recommended_dt(Real dt_max) const {
         const Size n = particles_.local_count;
@@ -842,6 +896,7 @@ private:
             }
         }
         if (params_.turbulence_transport) update_turbulence(dt);
+        apply_outlet_sponge(dt);
         enforce_domain();
     }
 

@@ -125,6 +125,11 @@ int run(const std::string& path) {
         cfg.real("turbulence_sigma_nu", scene.params.turbulence_sigma_nu);
     scene.params.wall_function_enabled =
         cfg.boolean("wall_function", false);
+    scene.params.outlet_sponge = cfg.boolean("outlet_sponge", false);
+    scene.params.outlet_sponge_width =
+        cfg.real("outlet_sponge_width", sph::Real(0.1));
+    scene.params.outlet_sponge_strength =
+        cfg.real("outlet_sponge_strength", sph::Real(10));
     scene.params.ghost_fluid_boundary =
         cfg.boolean("ghost_fluid_boundary", false);
     scene.params.dg_density_filter =

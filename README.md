@@ -158,6 +158,9 @@ max = 0.35 0.45 0
 | `density_scheme` | string | `summation` | `summation`、`continuity` 或 `mixed`（每 10 步用一次 summation 重置） |
 | `density_diffusion` | real | `0` | δ-SPH 密度扩散系数，用于抑制压力噪声 |
 | `ghost_fluid_boundary` | bool | `false` | 平面域壁面使用 ghost-fluid 镜像，替代对应动态边界粒子 |
+| `outlet_sponge` | bool | `false` | 出口面启用海绵层吸收 |
+| `outlet_sponge_width` | real | `0.1` | 出口海绵层宽度 |
+| `outlet_sponge_strength` | real | `10` | 出口海绵层松弛强度 |
 | `dg_density_filter` | bool | `false` | 用二维 DG 平流过滤密度并回写粒子 |
 | `dg_filter_strength` | real | `0.5` | DG 过滤混合比例，范围 [0,1] |
 | `dg_cells_x` | int | `8` | DG 网格 x 方向单元数 |
