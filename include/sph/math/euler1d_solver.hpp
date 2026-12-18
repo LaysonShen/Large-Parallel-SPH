@@ -11,6 +11,7 @@ namespace sph {
 namespace math {
 
 enum class EulerFlux { Hllc, Hll, Rusanov, Roe };
+enum class EulerBoundary { Periodic, Transmissive };
 
 // One-dimensional finite-volume Euler solver with WENO5 reconstruction and
 // HLLC interface fluxes.  Periodic boundaries; the first-order path is kept
@@ -18,9 +19,10 @@ enum class EulerFlux { Hllc, Hll, Rusanov, Roe };
 class Euler1dSolver {
 public:
     Euler1dSolver(int cells, Real length, Real gamma = Real(1.4),
-                  EulerFlux flux = EulerFlux::Hllc)
+                  EulerFlux flux = EulerFlux::Hllc,
+                  EulerBoundary boundary = EulerBoundary::Periodic)
         : cells_(cells), dx_(length / static_cast<Real>(cells)), gamma_(gamma),
-          flux_(flux),
+          flux_(flux), boundary_(boundary),
           state_(static_cast<std::size_t>(cells)),
           stage_(static_cast<std::size_t>(cells)),
           next_(static_cast<std::size_t>(cells)) {
@@ -34,6 +36,8 @@ public:
     Real gamma() const { return gamma_; }
     EulerFlux flux() const { return flux_; }
     void set_flux(EulerFlux value) { flux_ = value; }
+    EulerBoundary boundary() const { return boundary_; }
+    void set_boundary(EulerBoundary value) { boundary_ = value; }
 
     EulerState& state(int cell) { return state_[static_cast<std::size_t>(cell)]; }
     const EulerState& state(int cell) const {
@@ -77,7 +81,12 @@ public:
     }
 
 private:
-    int wrap(int index) const {
+    int sample_index(int index) const {
+        if (boundary_ == EulerBoundary::Transmissive) {
+            if (index < 0) return 0;
+            if (index >= cells_) return cells_ - 1;
+            return index;
+        }
         int result = index % cells_;
         return result < 0 ? result + cells_ : result;
     }
@@ -87,7 +96,7 @@ private:
         Real velocity[5];
         Real pressure[5];
         for (int m = 0; m < 5; ++m) {
-            const int index = wrap(cell + m - 2);
+            const int index = sample_index(cell + m - 2);
             const PrimitiveState p = primitive(index);
             rho[m] = p.density;
             velocity[m] = p.velocity;
@@ -113,8 +122,8 @@ private:
                 left = euler_conserved(reconstructed(face - 1, true), gamma_);
                 right = euler_conserved(reconstructed(face, false), gamma_);
             } else {
-                left = values[static_cast<std::size_t>(wrap(face - 1))];
-                right = values[static_cast<std::size_t>(wrap(face))];
+                left = values[static_cast<std::size_t>(sample_index(face - 1))];
+                right = values[static_cast<std::size_t>(sample_index(face))];
             }
             flux[static_cast<std::size_t>(face)] =
                 numerical_flux(left, right);
@@ -154,6 +163,7 @@ private:
     Real dx_;
     Real gamma_;
     EulerFlux flux_;
+    EulerBoundary boundary_;
     std::vector<EulerState> state_;
     std::vector<EulerState> stage_;
     std::vector<EulerState> next_;

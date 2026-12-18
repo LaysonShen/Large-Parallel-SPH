@@ -627,6 +627,17 @@ void test_euler1d_weno_hllc() {
     }
     check(flux_checks,
           "HLLC/HLL/Rusanov/Roe Euler fluxes conserve and stay positive");
+
+    Euler1dSolver open_tube(cells, length, gamma, EulerFlux::Hllc,
+                            EulerBoundary::Transmissive);
+    initialize(open_tube);
+    for (int step = 0; step < 200; ++step) open_tube.step(dt, true);
+    check(open_tube.primitive(60).density < Real(0.9),
+          "transmissive Sod rarefaction lowers upstream density");
+    check(open_tube.primitive(170).density > Real(0.15),
+          "transmissive Sod shock compresses the downstream state");
+    check(open_tube.primitive(190).density < Real(0.2),
+          "transmissive boundary leaves the far downstream state undisturbed");
 }
 void test_density_diffusion() {
     const Real h = Real(0.1);
