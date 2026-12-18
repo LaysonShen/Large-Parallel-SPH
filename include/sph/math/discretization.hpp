@@ -8,7 +8,8 @@ namespace math {
 
 enum class DensityScheme {
     Summation,
-    Continuity
+    Continuity,
+    Mixed
 };
 
 enum class PressureGradientScheme {
@@ -20,6 +21,7 @@ inline const char* density_scheme_name(DensityScheme scheme) {
     switch (scheme) {
     case DensityScheme::Summation: return "summation";
     case DensityScheme::Continuity: return "continuity";
+    case DensityScheme::Mixed: return "mixed";
     }
     return "summation";
 }
@@ -27,6 +29,7 @@ inline const char* density_scheme_name(DensityScheme scheme) {
 inline DensityScheme parse_density_scheme(const std::string& value) {
     if (value == "summation") return DensityScheme::Summation;
     if (value == "continuity") return DensityScheme::Continuity;
+    if (value == "mixed") return DensityScheme::Mixed;
     throw std::invalid_argument("unknown density scheme: " + value);
 }
 

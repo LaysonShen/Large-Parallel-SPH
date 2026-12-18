@@ -82,6 +82,8 @@ void test_discretization_parsing() {
           "summation density parses");
     check(parse_density_scheme("continuity") == DensityScheme::Continuity,
           "continuity density parses");
+    check(parse_density_scheme("mixed") == DensityScheme::Mixed,
+          "mixed density parses");
     check(parse_pressure_gradient_scheme("monaghan") ==
               PressureGradientScheme::Monaghan,
           "monaghan pressure parses");
@@ -107,6 +109,25 @@ void test_smagorinsky() {
           "solid-body rotation has zero turbulent viscosity");
 }
 
+void test_viscosity_schemes() {
+    using namespace sph::math;
+    const Vec3 r(Real(0.1), Real(0), Real(0));
+    const Vec3 grad(Real(0.2), Real(0), Real(0));
+    const Real standard = viscosity_pair_coefficient(
+        ViscosityScheme::Standard, r, grad, Real(1), Real(1), Real(1),
+        Real(1), Real(1), Real(0.1));
+    const Real brookshaw = viscosity_pair_coefficient(
+        ViscosityScheme::Brookshaw, r, grad, Real(1), Real(1), Real(1),
+        Real(1), Real(1), Real(0.1));
+    const Real morris = viscosity_pair_coefficient(
+        ViscosityScheme::Morris, r, grad, Real(1), Real(1), Real(1),
+        Real(1), Real(1), Real(0.1));
+    check(brookshaw == Real(2) * standard,
+          "Brookshaw viscosity is twice the standard pair weight");
+    check(morris > Real(0), "Morris viscosity pair weight is positive");
+    check(parse_viscosity_scheme("morris") == ViscosityScheme::Morris,
+          "Morris viscosity scheme parses");
+}
 void test_more_limiters() {
     using namespace sph::math;
     check(limiter_value(FluxLimiter::Osher, Real(0.5)) == Real(0.5),
@@ -138,6 +159,9 @@ void test_more_fluxes() {
           "Rusanov reduces to the physical flux for equal states");
     check(std::fabs(hll.density - physical.density) < Real(1e-12),
           "HLL reduces to the physical flux for equal states");
+    const EulerState roe = roe_flux(u0, u0, gamma);
+    check(std::fabs(roe.density - physical.density) < Real(1e-12),
+          "Roe reduces to the physical flux for equal states");
 
     PrimitiveState left;
     left.density = Real(1);
@@ -151,10 +175,14 @@ void test_more_fluxes() {
                                   euler_conserved(right, gamma), gamma);
     const EulerState fr = rusanov_flux(euler_conserved(left, gamma),
                                       euler_conserved(right, gamma), gamma);
+    const EulerState froe = roe_flux(euler_conserved(left, gamma),
+                                    euler_conserved(right, gamma), gamma);
     check(std::isfinite(fl.density) && std::isfinite(fl.energy),
           "HLL Sod interface flux is finite");
     check(std::isfinite(fr.density) && std::isfinite(fr.energy),
           "Rusanov Sod interface flux is finite");
+    check(std::isfinite(froe.density) && std::isfinite(froe.energy),
+          "Roe Sod interface flux is finite");
 }
 
 void test_wale() {
@@ -544,6 +572,7 @@ int main() {
     test_weno5();
     test_flux_limiters();
     test_more_limiters();
+    test_viscosity_schemes();
     test_more_fluxes();
     test_wale();
     test_rans_models();

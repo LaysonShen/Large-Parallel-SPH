@@ -138,6 +138,57 @@ SPH_HD inline EulerState hll_flux(const EulerState& left,
     return result;
 }
 
+SPH_HD inline EulerState roe_flux(const EulerState& left,
+                                 const EulerState& right,
+                                 Real gamma) {
+    const PrimitiveState pl = euler_primitive(left, gamma);
+    const PrimitiveState pr = euler_primitive(right, gamma);
+    const Real hl = (left.energy + pl.pressure) / pl.density;
+    const Real hr = (right.energy + pr.pressure) / pr.density;
+    const Real sqrt_l = SPH_SQRT(pl.density);
+    const Real sqrt_r = SPH_SQRT(pr.density);
+    const Real inv_sum = Real(1) / (sqrt_l + sqrt_r);
+    const Real u_tilde = (sqrt_l * pl.velocity + sqrt_r * pr.velocity) * inv_sum;
+    const Real h_tilde = (sqrt_l * hl + sqrt_r * hr) * inv_sum;
+    const Real rho_tilde = sqrt_l * sqrt_r;
+    Real a_tilde2 = (gamma - Real(1)) *
+                    (h_tilde - Real(0.5) * u_tilde * u_tilde);
+    if (a_tilde2 < Real(1e-24)) a_tilde2 = Real(1e-24);
+    const Real a_tilde = SPH_SQRT(a_tilde2);
+
+    const Real drho = right.density - left.density;
+    const Real du = pr.velocity - pl.velocity;
+    const Real dp = pr.pressure - pl.pressure;
+    const Real alpha1 = (dp - rho_tilde * a_tilde * du) /
+                        (Real(2) * a_tilde2);
+    const Real alpha2 = drho - dp / a_tilde2;
+    const Real alpha3 = (dp + rho_tilde * a_tilde * du) /
+                        (Real(2) * a_tilde2);
+
+    const Real lambda1 = u_tilde - a_tilde;
+    const Real lambda2 = u_tilde;
+    const Real lambda3 = u_tilde + a_tilde;
+    const Real d1 = (lambda1 < Real(0) ? -lambda1 : lambda1) * alpha1;
+    const Real d2 = (lambda2 < Real(0) ? -lambda2 : lambda2) * alpha2;
+    const Real d3 = (lambda3 < Real(0) ? -lambda3 : lambda3) * alpha3;
+
+    const EulerState fl = euler_physical_flux(left, gamma);
+    const EulerState fr = euler_physical_flux(right, gamma);
+    EulerState result;
+    result.density = Real(0.5) * (fl.density + fr.density) -
+                     Real(0.5) * (d1 + d2 + d3);
+    result.momentum =
+        Real(0.5) * (fl.momentum + fr.momentum) -
+        Real(0.5) * (d1 * (u_tilde - a_tilde) + d2 * u_tilde +
+                     d3 * (u_tilde + a_tilde));
+    result.energy =
+        Real(0.5) * (fl.energy + fr.energy) -
+        Real(0.5) * (d1 * (h_tilde - u_tilde * a_tilde) +
+                     d2 * Real(0.5) * u_tilde * u_tilde +
+                     d3 * (h_tilde + u_tilde * a_tilde));
+    return result;
+}
+
 // HLLC approximate Riemann solver for the 1D Euler equations.
 SPH_HD inline EulerState hllc_flux(const EulerState& left,
                                   const EulerState& right,

@@ -65,6 +65,10 @@ int run(const std::string& path) {
     scene.params.pressure_gradient_scheme =
         sph::math::parse_pressure_gradient_scheme(
             cfg.string("pressure_gradient_scheme", "symmetric"));
+    scene.params.kinematic_viscosity =
+        cfg.real("kinematic_viscosity", sph::Real(0));
+    scene.params.viscosity_scheme = sph::math::parse_viscosity_scheme(
+        cfg.string("viscosity_scheme", "standard"));
     scene.params.les_enabled = cfg.boolean("les", false);
     scene.params.les_model = sph::turbulence::SmagorinskyModel(
         cfg.real("smagorinsky_cs", sph::Real(0.1)),

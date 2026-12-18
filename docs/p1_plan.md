@@ -20,14 +20,14 @@
 ### 任务
 
 - [ ] `include/sph/math/spatial_operators.hpp`
-  - [ ] 密度： summation density、continuity density、混合形式。
+  - [x] 密度： summation density、continuity density、混合形式。
   - [ ] 压力梯度： symmetric、Monaghan、Riemann/低耗散形式。
-  - [ ] 粘性/Laplacian： standard、Brookshaw、Morris。
+  - [x] 粘性/Laplacian： standard、Brookshaw、Morris。
   - [ ] 核梯度修正： zeroth/first-order correction、MLS/CSPM。
   - [x] WENO5 单侧重构工具（`include/sph/math/weno.hpp`）。
   - [x] 1D DG 标量对流原型（`include/sph/math/dg1d.hpp`，p=0/1）。
   - [x] 通量限制器：Minmod、Superbee、van Leer、MC、Osher、Koren、van Albada，并接入 DG 斜率限制。
-  - [x] HLLC、HLL、Rusanov Riemann 求解器；HLLC + MUSCL 的 Sod 激波管测试。
+  - [x] HLLC、HLL、Rusanov、Roe Riemann 求解器；HLLC + MUSCL 的 Sod 激波管测试。
   - [ ] DG 与 SPH/网格后端的高阶积分和限制器。
 - [ ] `include/sph/math/kernel.hpp` 扩展
   - [ ] Wendland C2/C4/C6（编译期选择）。

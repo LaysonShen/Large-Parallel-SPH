@@ -12,6 +12,7 @@
 #include "sph/data/particle_set.hpp"
 #include "sph/math/discretization.hpp"
 #include "sph/math/kernel.hpp"
+#include "sph/math/viscosity.hpp"
 #include "sph/neighbor/cell_list.hpp"
 #include "sph/physics/eos.hpp"
 #include "sph/turbulence/smagorinsky.hpp"
@@ -43,6 +44,8 @@ public:
         Vec3 gravity;
         math::DensityScheme density_scheme;
         math::PressureGradientScheme pressure_gradient_scheme;
+        Real kinematic_viscosity;
+        math::ViscosityScheme viscosity_scheme;
         bool les_enabled;
         turbulence::SmagorinskyModel les_model;
         turbulence::TurbulenceModel turbulence_model;
@@ -57,6 +60,8 @@ public:
               cfl(Real(0.25)), gravity(Real(0), Real(-9.81), Real(0)),
               density_scheme(math::DensityScheme::Summation),
               pressure_gradient_scheme(math::PressureGradientScheme::Symmetric),
+              kinematic_viscosity(Real(0)),
+              viscosity_scheme(math::ViscosityScheme::Standard),
               les_enabled(false), les_model(),
               turbulence_model(turbulence::TurbulenceModel::Inviscid),
               sa_model(), ddes_model(), sa_nu_tilde(Real(0)),
@@ -68,7 +73,7 @@ public:
         : domain_(domain), params_(params), communicator_(communicator),
           boundary_conditions_(boundary::BoundaryConditions::reflecting_box(
               domain, params.restitution)),
-          density_initialized_(false) {}
+          density_initialized_(false), density_step_(0) {}
 
     ParticleSet<Backend>& particles() { return particles_; }
     const ParticleSet<Backend>& particles() const { return particles_; }
@@ -87,7 +92,10 @@ public:
         boundary_conditions_ = conditions;
     }
 
-    void reset_density() { density_initialized_ = false; }
+    void reset_density() {
+        density_initialized_ = false;
+        density_step_ = 0;
+    }
 
     void step(Real dt) {
         rebuild_cells();
@@ -136,9 +144,17 @@ private:
             !density_initialized_) {
             compute_density_summation();
             density_initialized_ = true;
+            ++density_step_;
+            return;
+        }
+        if (params_.density_scheme == math::DensityScheme::Mixed &&
+            density_step_ % 10 == 0) {
+            compute_density_summation();
+            ++density_step_;
             return;
         }
         compute_density_continuity(dt);
+        ++density_step_;
     }
 
     void compute_density_summation() {
@@ -249,6 +265,8 @@ private:
         const math::PressureGradientScheme pressure_scheme =
             params_.pressure_gradient_scheme;
         const bool les_enabled = params_.les_enabled;
+        const Real kinematic_viscosity = params_.kinematic_viscosity;
+        const math::ViscosityScheme viscosity_scheme = params_.viscosity_scheme;
         const turbulence::SmagorinskyModel les_model = params_.les_model;
         const turbulence::TurbulenceModel turbulence_model =
             params_.turbulence_model;
@@ -344,6 +362,15 @@ private:
                         : (pi_p + pj) / (rhoi * rhoj);
                 const Real term = pressure_term + viscosity;
                 a -= grad * (mass(jj) * term);
+
+                if (kinematic_viscosity > Real(0)) {
+                    const Real mu_i = kinematic_viscosity * rhoi;
+                    const Real mu_j = kinematic_viscosity * rhoj;
+                    const Real coefficient = math::viscosity_pair_coefficient(
+                        viscosity_scheme, r, grad, mass(jj), rhoi, rhoj,
+                        mu_i, mu_j, h);
+                    a += (vi - vel(jj)) * coefficient;
+                }
             });
 
             acc(i) = a;
@@ -408,6 +435,7 @@ private:
     const comm::Comm* communicator_;
     boundary::BoundaryConditions boundary_conditions_;
     bool density_initialized_;
+    int density_step_;
     ParticleSet<Backend> particles_;
     neighbor::CellList<Backend> cells_;
 };

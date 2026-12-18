@@ -154,8 +154,10 @@ max = 0.35 0.45 0
 | `restitution` | real | `0.3` | 粒子撞到计算域边界时的恢复系数 |
 | `cfl` | real | `0.25` | CFL 系数 |
 | `gravity` | vec3 | `0 -9.81 0` | 体积力加速度 |
-| `density_scheme` | string | `summation` | `summation` 或 `continuity` |
+| `density_scheme` | string | `summation` | `summation`、`continuity` 或 `mixed`（每 10 步用一次 summation 重置） |
 | `pressure_gradient_scheme` | string | `symmetric` | `symmetric` 或 `monaghan` |
+| `kinematic_viscosity` | real | `0` | 分子运动粘度 |
+| `viscosity_scheme` | string | `standard` | `standard`、`brookshaw` 或 `morris` |
 | `les` | bool | `false` | 启用 Smagorinsky LES 粘性 |
 | `smagorinsky_cs` | real | `0.1` | Smagorinsky 系数 |
 | `smagorinsky_filter` | real | `h` | LES 过滤尺度 |
