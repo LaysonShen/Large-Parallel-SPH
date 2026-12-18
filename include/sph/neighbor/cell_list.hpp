@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <vector>
 
 #include "sph/backend/host_buffer.hpp"
 #include "sph/core/domain.hpp"
@@ -130,6 +131,9 @@ public:
     Size size() const { return n_; }
     Vec3i dimensions() const { return dims_; }
     Real cell_size() const { return cell_size_; }
+    const Domain& domain() const { return domain_; }
+    const IndexView& starts() const { return starts_; }
+    const IndexView& sorted() const { return sorted_; }
 
 private:
     SPH_HD int grid_dimension(Real length) const {
@@ -188,8 +192,101 @@ private:
     IndexView sorted_;
 };
 
+// Host snapshot of a CellList for host-side algorithms (for example the
+// implicit viscous matrix assembly).  It performs the same 3x3x3 traversal.
+class HostCellList {
+public:
+    HostCellList() : n_(0), dims_(), cell_size_(Real(1)), domain_() {}
+
+    template <class Backend>
+    explicit HostCellList(const CellList<Backend>& cells)
+        : n_(cells.size()), dims_(cells.dimensions()),
+          cell_size_(cells.cell_size()), domain_(cells.domain()) {
+        typename CellList<Backend>::IndexView starts_view = cells.starts();
+        typename CellList<Backend>::IndexView sorted_view = cells.sorted();
+        backend::HostBuffer<Backend, Index> starts(starts_view, false);
+        backend::HostBuffer<Backend, Index> sorted(sorted_view, false);
+        starts_.resize(starts.size());
+        sorted_.resize(sorted.size());
+        for (Size i = 0; i < starts.size(); ++i) starts_[i] = starts[i];
+        for (Size i = 0; i < sorted.size(); ++i) sorted_[i] = sorted[i];
+    }
+
+    template <class F>
+    void for_neighbors(Size i, const Vec3& position, const F& f) const {
+        if (starts_.empty()) return;
+        const Vec3i base = cell_coord(position);
+        Index visited[27];
+        int nvisited = 0;
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    int cx = base.x + dx;
+                    int cy = base.y + dy;
+                    int cz = base.z + dz;
+                    if (domain_.is_periodic(0)) cx = positive_mod(cx, dims_.x);
+                    else if (cx < 0 || cx >= dims_.x) continue;
+                    if (domain_.is_periodic(1)) cy = positive_mod(cy, dims_.y);
+                    else if (cy < 0 || cy >= dims_.y) continue;
+                    if (domain_.is_periodic(2)) cz = positive_mod(cz, dims_.z);
+                    else if (cz < 0 || cz >= dims_.z) continue;
+                    const Index c = flat(cx, cy, cz);
+                    bool seen = false;
+                    for (int q = 0; q < nvisited; ++q) {
+                        if (visited[q] == c) { seen = true; break; }
+                    }
+                    if (seen) continue;
+                    visited[nvisited++] = c;
+                    const Index begin = starts_[static_cast<std::size_t>(c)];
+                    const Index end = starts_[static_cast<std::size_t>(c + 1)];
+                    for (Index k = begin; k < end; ++k) {
+                        const Index j = sorted_[static_cast<std::size_t>(k)];
+                        if (j != Index(i)) f(j);
+                    }
+                }
+            }
+        }
+    }
+
+private:
+    Vec3i cell_coord(const Vec3& p) const {
+        const Vec3 q = domain_.wrap(p);
+        const Vec3 rel = q - domain_.lower;
+        int cx = to_cell(rel.x, dims_.x);
+        int cy = to_cell(rel.y, dims_.y);
+        int cz = to_cell(rel.z, dims_.z);
+        if (domain_.is_periodic(0)) cx = positive_mod(cx, dims_.x);
+        if (domain_.is_periodic(1)) cy = positive_mod(cy, dims_.y);
+        if (domain_.is_periodic(2)) cz = positive_mod(cz, dims_.z);
+        return Vec3i(cx, cy, cz);
+    }
+    static int floor_to_int(Real x) {
+        int i = int(x);
+        if (Real(i) > x) --i;
+        return i;
+    }
+    int to_cell(Real x, int dim) const {
+        if (dim <= 1) return 0;
+        int c = floor_to_int(x / cell_size_);
+        if (c < 0) c = 0;
+        if (c >= dim) c = dim - 1;
+        return c;
+    }
+    Index flat(int cx, int cy, int cz) const {
+        return Index(cx + dims_.x * (cy + dims_.y * cz));
+    }
+    static int positive_mod(int a, int b) {
+        if (b <= 1) return 0;
+        const int r = a % b;
+        return r < 0 ? r + b : r;
+    }
+
+    Size n_;
+    Vec3i dims_;
+    Real cell_size_;
+    Domain domain_;
+    std::vector<Index> starts_;
+    std::vector<Index> sorted_;
+};
 } // namespace neighbor
 } // namespace sph
-
-
-

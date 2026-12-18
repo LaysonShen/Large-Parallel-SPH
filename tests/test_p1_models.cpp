@@ -265,6 +265,55 @@ void test_dg2d() {
     check(std::log(coarse / fine) / std::log(Real(2)) > Real(1),
           "DG2D converges faster than first order");
 }
+void test_implicit_viscosity() {
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 0, 0),
+                             sph::Vec3i(1, 0, 0));
+    sph::ParticleSet<B> particles;
+    const int n = 12;
+    const Real spacing = Real(0.05);
+    const Real density = Real(1000);
+    const Real h = Real(0.1);
+    particles.resize(static_cast<sph::Size>(n));
+    for (int i = 0; i < n; ++i) {
+        particles.position[static_cast<sph::Size>(i)] =
+            Vec3(static_cast<Real>(i) * spacing, 0, 0);
+        particles.velocity[static_cast<sph::Size>(i)] =
+            Vec3(i < n / 2 ? Real(1) : Real(-1), 0, 0);
+        particles.mass[static_cast<sph::Size>(i)] = density * spacing;
+        particles.density[static_cast<sph::Size>(i)] = density;
+        particles.pressure[static_cast<sph::Size>(i)] = Real(0);
+        particles.material[static_cast<sph::Size>(i)] = sph::material_fluid;
+    }
+    sph::neighbor::CellList<B> cells;
+    cells.build(particles.position, particles.size(), domain, h);
+
+    auto variance = [&]() {
+        Real mean = 0;
+        for (int i = 0; i < n; ++i) {
+            mean += particles.velocity[static_cast<sph::Size>(i)].x;
+        }
+        mean /= static_cast<Real>(n);
+        Real value = 0;
+        for (int i = 0; i < n; ++i) {
+            const Real difference =
+                particles.velocity[static_cast<sph::Size>(i)].x - mean;
+            value += difference * difference;
+        }
+        return value / static_cast<Real>(n);
+    };
+
+    const Real before = variance();
+    const sph::physics::ImplicitViscousResult result =
+        sph::physics::implicit_viscous_step(
+            particles, cells, domain, Real(1e-2), h, 1, Real(1e-4),
+            sph::math::ViscosityScheme::Standard,
+            sph::linalg::SolverKind::BiCGSTAB,
+            sph::linalg::PreconditionerKind::IluZero);
+    check(result.converged(), "implicit viscous solve converged");
+    check(variance() < before, "implicit viscosity reduces velocity variance");
+    check(finite(particles.velocity[0]),
+          "implicit viscosity keeps velocities finite");
+}
 void test_wall_function_coupling() {
     const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0),
                              sph::Vec3i(1, 0, 0));
@@ -1011,6 +1060,7 @@ int main() {
     test_spatial_operators();
     test_dg2d();
     test_wall_function_coupling();
+    test_implicit_viscosity();
     test_turbulence_transport();
     test_hydrostatic_balance();
     test_naca0012();

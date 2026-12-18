@@ -75,6 +75,12 @@ int run(const std::string& path) {
         cfg.real("kinematic_viscosity", sph::Real(0));
     scene.params.viscosity_scheme = sph::math::parse_viscosity_scheme(
         cfg.string("viscosity_scheme", "standard"));
+    scene.params.implicit_viscosity =
+        cfg.boolean("implicit_viscosity", false);
+    scene.params.implicit_viscosity_options.relative_tolerance =
+        cfg.real("implicit_viscosity_tolerance", sph::Real(1e-10));
+    scene.params.implicit_viscosity_options.max_iterations =
+        cfg.integer("implicit_viscosity_max_iterations", 1000);
     scene.params.mls_correction = cfg.boolean("mls_correction", false);
     scene.params.les_enabled = cfg.boolean("les", false);
     scene.params.les_model = sph::turbulence::SmagorinskyModel(

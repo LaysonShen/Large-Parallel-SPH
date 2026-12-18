@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <stdexcept>
 
 #include "sph/backend/host_buffer.hpp"
 #include "sph/boundary/boundary_conditions.hpp"
@@ -17,6 +18,7 @@
 #include "sph/math/viscosity.hpp"
 #include "sph/neighbor/cell_list.hpp"
 #include "sph/physics/eos.hpp"
+#include "sph/physics/implicit_viscosity.hpp"
 #include "sph/turbulence/smagorinsky.hpp"
 #include "sph/turbulence/turbulence_models.hpp"
 
@@ -63,6 +65,10 @@ public:
         Real turbulence_sigma_nu;
         bool wall_function_enabled;
         boundary::WallFunction wall_function;
+        bool implicit_viscosity;
+        linalg::SolverKind implicit_viscosity_solver;
+        linalg::PreconditionerKind implicit_viscosity_preconditioner;
+        linalg::SolverOptions implicit_viscosity_options;
 
         Params()
             : dimension(2), h(Real(0.02)), rho0(Real(1000)), c0(Real(20)),
@@ -79,7 +85,12 @@ public:
               sa_wall_distance(Real(1)), turbulence_transport(false),
               turbulence_sigma_k(Real(1)), turbulence_sigma_epsilon(Real(1.3)),
               turbulence_sigma_omega(Real(0.5)), turbulence_sigma_nu(Real(2.0 / 3.0)),
-              wall_function_enabled(false), wall_function() {}
+              wall_function_enabled(false), wall_function(),
+              implicit_viscosity(false),
+              implicit_viscosity_solver(linalg::SolverKind::BiCGSTAB),
+              implicit_viscosity_preconditioner(
+                  linalg::PreconditionerKind::IluZero),
+              implicit_viscosity_options() {}
     };
 
     SphSolver(const Domain& domain, const Params& params,
@@ -117,6 +128,18 @@ public:
         compute_pressure();
         compute_acceleration();
         integrate(dt);
+        if (params_.implicit_viscosity && params_.kinematic_viscosity > Real(0)) {
+            const ImplicitViscousResult result = implicit_viscous_step(
+                particles_, cells_, domain_, params_.kinematic_viscosity,
+                params_.h, params_.dimension, dt, params_.viscosity_scheme,
+                params_.implicit_viscosity_solver,
+                params_.implicit_viscosity_preconditioner,
+                params_.implicit_viscosity_options);
+            if (!result.converged()) {
+                throw std::runtime_error(
+                    "implicit viscous solve did not converge");
+            }
+        }
         if (params_.turbulence_transport) update_turbulence(dt);
         enforce_domain();
     }
@@ -302,7 +325,9 @@ private:
         const math::PressureGradientScheme pressure_scheme =
             params_.pressure_gradient_scheme;
         const bool les_enabled = params_.les_enabled;
-        const Real kinematic_viscosity = params_.kinematic_viscosity;
+        const Real molecular_viscosity = params_.kinematic_viscosity;
+        const Real explicit_viscosity =
+            params_.implicit_viscosity ? Real(0) : molecular_viscosity;
         const math::ViscosityScheme viscosity_scheme = params_.viscosity_scheme;
         const bool mls_correction = params_.mls_correction;
         const turbulence::SmagorinskyModel les_model = params_.les_model;
@@ -453,15 +478,15 @@ private:
                 const Real term = pressure_term + viscosity;
                 a -= grad * (mass(jj) * term);
 
-                if (kinematic_viscosity > Real(0)) {
-                    const Real mu_i = kinematic_viscosity * rhoi;
-                    const Real mu_j = kinematic_viscosity * rhoj;
+                if (explicit_viscosity > Real(0)) {
+                    const Real mu_i = explicit_viscosity * rhoi;
+                    const Real mu_j = explicit_viscosity * rhoj;
                     const Real coefficient = math::viscosity_pair_coefficient(
                         viscosity_scheme, r, grad, mass(jj), rhoi, rhoj,
                         mu_i, mu_j, h);
                     a += (vi - vel(jj)) * coefficient;
                 }
-                if (wall_function_enabled && kinematic_viscosity > Real(0) &&
+                if (wall_function_enabled && molecular_viscosity > Real(0) &&
                     material(jj) == material_boundary) {
                     const Vec3 relative = vi - vel(jj);
                     const Vec3 normal = rn > Real(1e-12) ? r / rn : Vec3();
@@ -470,9 +495,9 @@ private:
                     const Real speed = norm(tangential);
                     if (speed > Real(1e-12)) {
                         const Real u_tau =
-                            SPH_SQRT(kinematic_viscosity * speed / rn);
+                            SPH_SQRT(molecular_viscosity * speed / rn);
                         const Real nu_wall = wall_function.eddy_viscosity(
-                            rn, u_tau, kinematic_viscosity);
+                            rn, u_tau, molecular_viscosity);
                         if (nu_wall > Real(0)) {
                             const Real mu_wall = nu_wall * rhoi;
                             const Real coefficient =
