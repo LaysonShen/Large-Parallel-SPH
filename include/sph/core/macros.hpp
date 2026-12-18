@@ -10,10 +10,12 @@
 #define SPH_DEVICE_LAMBDA KOKKOS_LAMBDA
 #define SPH_SQRT(x) Kokkos::sqrt(x)
 #define SPH_POW(x, y) Kokkos::pow((x), (y))
+#define SPH_TANH(x) Kokkos::tanh(x)
 #else
 #include <cmath>
 #define SPH_HD
 #define SPH_DEVICE_LAMBDA [=]
 #define SPH_SQRT(x) std::sqrt(x)
 #define SPH_POW(x, y) std::pow((x), (y))
+#define SPH_TANH(x) std::tanh(x)
 #endif

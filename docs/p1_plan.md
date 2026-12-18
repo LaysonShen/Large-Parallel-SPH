@@ -24,6 +24,9 @@
   - [ ] 压力梯度： symmetric、Monaghan、Riemann/低耗散形式。
   - [ ] 粘性/Laplacian： standard、Brookshaw、Morris。
   - [ ] 核梯度修正： zeroth/first-order correction、MLS/CSPM。
+  - [x] WENO5 单侧重构工具（`include/sph/math/weno.hpp`）。
+  - [x] 1D DG 标量对流原型（`include/sph/math/dg1d.hpp`，p=0/1）。
+  - [ ] DG 与 SPH/网格后端的高阶积分和限制器。
 - [ ] `include/sph/math/kernel.hpp` 扩展
   - [ ] Wendland C2/C4/C6（编译期选择）。
   - [ ] 支持不同维度的归一化和导数。
@@ -106,6 +109,9 @@
   - [ ] Dynamic Smagorinsky（后续）。
   - [ ] 过滤尺度与 SPH 支撑半径的关系。
 - [ ] `include/sph/turbulence/rans.hpp`
+  - [x] Spalart-Allmaras 涡粘与源项切片。
+  - [x] DDES 屏蔽函数与长度尺度。
+  - [x] 无粘模型（零湍流粘性）。
   - [ ] k-epsilon。
   - [ ] k-omega SST（后续）。
   - [ ] 壁面函数与近壁处理。

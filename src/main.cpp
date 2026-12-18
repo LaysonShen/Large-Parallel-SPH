@@ -69,6 +69,18 @@ int run(const std::string& path) {
     scene.params.les_model = sph::turbulence::SmagorinskyModel(
         cfg.real("smagorinsky_cs", sph::Real(0.1)),
         cfg.real("smagorinsky_filter", scene.params.h));
+    scene.params.turbulence_model = sph::turbulence::parse_turbulence_model(
+        cfg.string("turbulence_model",
+                   cfg.boolean("les", false) ? "smagorinsky" : "inviscid"));
+    scene.params.sa_model.molecular_viscosity =
+        cfg.real("molecular_viscosity",
+                 scene.params.sa_model.molecular_viscosity);
+    scene.params.sa_nu_tilde = cfg.real("sa_nu_tilde", sph::Real(0));
+    scene.params.sa_wall_distance =
+        cfg.real("sa_wall_distance", scene.params.h);
+    scene.params.ddes_model.c_des = cfg.real("ddes_c_des", sph::Real(0.65));
+    scene.params.ddes_model.filter_width =
+        cfg.real("ddes_delta", scene.params.h);
 
     sph::comm::MpiComm communicator;
     sph::sim::Simulation<Backend> simulation(scene.domain, scene.params, &communicator);

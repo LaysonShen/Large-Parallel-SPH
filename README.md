@@ -159,6 +159,12 @@ max = 0.35 0.45 0
 | `les` | bool | `false` | 启用 Smagorinsky LES 粘性 |
 | `smagorinsky_cs` | real | `0.1` | Smagorinsky 系数 |
 | `smagorinsky_filter` | real | `h` | LES 过滤尺度 |
+| `turbulence_model` | string | `inviscid` | `inviscid`、`smagorinsky`、`sa`、`ddes`；`les=true` 等价于 Smagorinsky |
+| `molecular_viscosity` | real | `1e-5` | SA/DDES 分子粘性 |
+| `sa_nu_tilde` | real | `0` | SA/DDES 工作变量 |
+| `sa_wall_distance` | real | `h` | SA/DDES 壁面距离 |
+| `ddes_delta` | real | `h` | DDES 过滤尺度 |
+| `ddes_c_des` | real | `0.65` | DDES 长度尺度系数 |
 | `obstacle_center` | vec3 | 计算域中心 | `sphere_obstacle` 球心 |
 | `obstacle_radius` | real | 最小边长的 15% | `sphere_obstacle` 半径 |
 | `steps` | int | `500` | 时间步数 |

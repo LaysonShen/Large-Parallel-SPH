@@ -144,12 +144,112 @@ void test_solver_integration() {
     }
 }
 
+void test_turbulence_models() {
+    using namespace sph::turbulence;
+    SpalartAllmarasModel sa;
+    check(sa.eddy_viscosity(Real(0)) == Real(0),
+          "SA gives zero eddy viscosity at zero nu_tilde");
+    check(sa.eddy_viscosity(Real(1e-2)) > sa.eddy_viscosity(Real(1e-4)),
+          "SA eddy viscosity grows with nu_tilde");
+    check(sa.production(Real(1e-3), Real(10)) > Real(0),
+          "SA production is positive");
+    check(sa.destruction(Real(1e-3), Real(0.1)) > Real(0),
+          "SA destruction is positive");
+    check(sa.diffusion_coefficient(Real(1e-3)) > Real(0),
+          "SA diffusion coefficient is positive");
+
+    DdesModel ddes;
+    ddes.filter_width = Real(0.2);
+    ddes.c_des = Real(0.65);
+    const Real fd_rans = ddes.shielding(Real(1), Real(1), Real(0.01));
+    check(fd_rans < Real(1e-6), "DDES keeps RANS length near the wall");
+    const Real fd_les = ddes.shielding(Real(1e-8), Real(1), Real(1));
+    check(fd_les > Real(0.99), "DDES switches to LES away from the wall");
+    std::cerr << "ddes near length=" << ddes.length_scale(Real(1), Real(1), Real(0.01)) << "\n";
+    check(std::fabs(ddes.length_scale(Real(1), Real(1), Real(0.01)) -
+                    Real(0.01)) < Real(1e-4),
+          "DDES near-wall length is the wall distance");
+    check(std::fabs(ddes.length_scale(Real(1e-8), Real(1), Real(1)) -
+                    Real(0.13)) < Real(1e-6),
+          "DDES far-field length is C_DES times Delta");
+
+    check(parse_turbulence_model("inviscid") == TurbulenceModel::Inviscid,
+          "inviscid turbulence model parses");
+    check(parse_turbulence_model("ddes") == TurbulenceModel::Ddes,
+          "DDES turbulence model parses");
+}
+
+void test_weno5() {
+    const sph::Real h1 = Real(0.2);
+    const sph::Real h2 = Real(0.1);
+    sph::Real v1[5];
+    sph::Real v2[5];
+    for (int k = 0; k < 5; ++k) {
+        const sph::Real x1 = (static_cast<sph::Real>(k) - Real(1.5)) * h1;
+        const sph::Real x2 = (static_cast<sph::Real>(k) - Real(1.5)) * h2;
+        v1[k] = (std::cos(x1 - Real(0.5) * h1) -
+                 std::cos(x1 + Real(0.5) * h1)) / h1;
+        v2[k] = (std::cos(x2 - Real(0.5) * h2) -
+                 std::cos(x2 + Real(0.5) * h2)) / h2;
+    }
+    const sph::Real exact1 = std::sin(h1);
+    const sph::Real exact2 = std::sin(h2);
+    const sph::Real e1 = std::fabs(sph::math::weno5_left(v1) - exact1);
+    const sph::Real e2 = std::fabs(sph::math::weno5_left(v2) - exact2);
+    check(e2 < e1 / Real(8), "WENO5 converges at high order on smooth data");
+
+    const sph::Real step[5] = {0, 0, 0, 1, 1};
+    const sph::Real rs = sph::math::weno5_left(step);
+    check(rs >= Real(0) && rs <= Real(1),
+          "WENO5 reconstruction is bounded at a step");
+}
+
+void test_dg_advection() {
+    const sph::Real pi = Real(3.14159265358979323846);
+    const sph::Real length = Real(2) * pi;
+    const int cells = 32;
+    auto exact = [](sph::Real x) { return std::sin(x); };
+    auto error = [&](sph::math::Dg1DAdvection& dg) {
+        sph::Real sum = Real(0);
+        for (int c = 0; c < dg.cells(); ++c) {
+            const sph::Real x = (static_cast<sph::Real>(c) + Real(0.5)) * dg.dx();
+            const sph::Real diff = dg.cell_average(c) - exact(x);
+            sum += diff * diff * dg.dx();
+        }
+        return std::sqrt(sum);
+    };
+
+    sph::math::Dg1DAdvection dg0(cells, length, Real(1), 0);
+    sph::math::Dg1DAdvection dg1(cells, length, Real(1), 1);
+    dg0.initialize(exact);
+    dg1.initialize(exact);
+    const sph::Real mass_before = dg1.total_mass();
+
+    const int steps = 800;
+    const sph::Real dt = length / static_cast<sph::Real>(steps);
+    for (int i = 0; i < steps; ++i) {
+        dg0.step(dt);
+        dg1.step(dt);
+    }
+
+    check(std::fabs(dg1.total_mass() - mass_before) < Real(1e-10),
+          "DG conserves mass over a periodic period");
+    std::cerr << "dg0=" << error(dg0) << " dg1=" << error(dg1) << "\n";
+    check(error(dg1) < error(dg0),
+          "DG order 1 beats order 0 on a sine wave");
+    check(error(dg1) < Real(0.1),
+          "DG order 1 sine-wave error is small");
+}
+
 } // namespace
 
 int main() {
     test_boundary_faces();
     test_discretization_parsing();
     test_smagorinsky();
+    test_turbulence_models();
+    test_weno5();
+    test_dg_advection();
     test_solver_integration();
 
     if (failures != 0) {

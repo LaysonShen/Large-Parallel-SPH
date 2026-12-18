@@ -15,6 +15,7 @@
 #include "sph/neighbor/cell_list.hpp"
 #include "sph/physics/eos.hpp"
 #include "sph/turbulence/smagorinsky.hpp"
+#include "sph/turbulence/turbulence_models.hpp"
 
 namespace sph {
 namespace physics {
@@ -44,6 +45,11 @@ public:
         math::PressureGradientScheme pressure_gradient_scheme;
         bool les_enabled;
         turbulence::SmagorinskyModel les_model;
+        turbulence::TurbulenceModel turbulence_model;
+        turbulence::SpalartAllmarasModel sa_model;
+        turbulence::DdesModel ddes_model;
+        Real sa_nu_tilde;
+        Real sa_wall_distance;
 
         Params()
             : dimension(2), h(Real(0.02)), rho0(Real(1000)), c0(Real(20)),
@@ -51,7 +57,10 @@ public:
               cfl(Real(0.25)), gravity(Real(0), Real(-9.81), Real(0)),
               density_scheme(math::DensityScheme::Summation),
               pressure_gradient_scheme(math::PressureGradientScheme::Symmetric),
-              les_enabled(false), les_model() {}
+              les_enabled(false), les_model(),
+              turbulence_model(turbulence::TurbulenceModel::Inviscid),
+              sa_model(), ddes_model(), sa_nu_tilde(Real(0)),
+              sa_wall_distance(Real(1)) {}
     };
 
     SphSolver(const Domain& domain, const Params& params,
@@ -241,6 +250,12 @@ private:
             params_.pressure_gradient_scheme;
         const bool les_enabled = params_.les_enabled;
         const turbulence::SmagorinskyModel les_model = params_.les_model;
+        const turbulence::TurbulenceModel turbulence_model =
+            params_.turbulence_model;
+        const turbulence::SpalartAllmarasModel sa_model = params_.sa_model;
+        const turbulence::DdesModel ddes_model = params_.ddes_model;
+        const Real sa_nu_tilde = params_.sa_nu_tilde;
+        const Real sa_wall_distance = params_.sa_wall_distance;
 
         Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
             if (material(i) == material_boundary) {
@@ -256,7 +271,12 @@ private:
             Vec3 a = gravity;
             Real alpha_eff = alpha;
 
-            if (les_enabled) {
+            const bool needs_gradient =
+                les_enabled ||
+                turbulence_model == turbulence::TurbulenceModel::Smagorinsky ||
+                turbulence_model == turbulence::TurbulenceModel::SpalartAllmaras ||
+                turbulence_model == turbulence::TurbulenceModel::Ddes;
+            if (needs_gradient) {
                 Real gradient[3][3] = {};
                 cells.for_neighbors(i, pi, [&](Index j) {
                     const Size jj = Size(j);
@@ -280,7 +300,23 @@ private:
                     gradient[2][1] += factor * dv.z * grad.y;
                     gradient[2][2] += factor * dv.z * grad.z;
                 });
-                const Real nu_t = les_model.turbulent_viscosity(gradient);
+                Real nu_t = Real(0);
+                if (les_enabled &&
+                    turbulence_model == turbulence::TurbulenceModel::Inviscid) {
+                    nu_t = les_model.turbulent_viscosity(gradient);
+                } else if (turbulence_model ==
+                           turbulence::TurbulenceModel::Smagorinsky) {
+                    nu_t = les_model.turbulent_viscosity(gradient);
+                } else if (turbulence_model ==
+                           turbulence::TurbulenceModel::SpalartAllmaras) {
+                    nu_t = sa_model.eddy_viscosity(sa_nu_tilde);
+                } else if (turbulence_model ==
+                           turbulence::TurbulenceModel::Ddes) {
+                    const Real strain =
+                        les_model.strain_rate_magnitude(gradient);
+                    nu_t = ddes_model.eddy_viscosity(
+                        sa_nu_tilde, strain, sa_wall_distance);
+                }
                 alpha_eff += Real(2) * nu_t / (c0 * h);
             }
 
