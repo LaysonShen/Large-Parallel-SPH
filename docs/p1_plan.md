@@ -37,9 +37,9 @@
   - [x] Wendland C2/C4/C6（模板选择，归一化数值积分）。
   - [x] 支持不同维度的归一化和导数。
   - [x] 核支撑半径与 `h` 的显式约定（2h/3h/4h 表格与测试）。
-- [ ] 时间积分
+- [x] 时间积分
   - [x] symplectic Euler（现有）。
-  - [x] Verlet / leapfrog。
+  - [x] Verlet / leapfrog（`SphSolver` 可选 `velocity-verlet`，每步重算两次力）。
   - [x] RK2 / RK4（用于验证和矩阵求解对比）。
   - [x] 自适应 CFL，包含粘性和 SA/DDES 时间尺度。
 - [ ] 边界离散

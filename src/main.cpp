@@ -88,6 +88,8 @@ int run(const std::string& path) {
         cfg.real("implicit_pressure_tolerance", sph::Real(1e-8));
     scene.params.implicit_pressure_options.max_iterations =
         cfg.integer("implicit_pressure_max_iterations", 1000);
+    scene.params.time_integrator = sph::time::parse_time_integrator(
+        cfg.string("time_integrator", "symplectic-euler"));
     scene.params.mls_correction = cfg.boolean("mls_correction", false);
     scene.params.les_enabled = cfg.boolean("les", false);
     scene.params.les_model = sph::turbulence::SmagorinskyModel(

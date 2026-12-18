@@ -1468,6 +1468,11 @@ void test_time_integrators() {
                                       v[0] * v[0] + v[1] * v[1]);
     check(std::fabs(energy1 - energy0) < Real(1e-3),
           "velocity Verlet conserves oscillator energy");
+    check(parse_time_integrator("verlet") == TimeIntegrator::VelocityVerlet,
+          "velocity Verlet time integrator parses");
+    check(std::string(time_integrator_name(TimeIntegrator::SymplecticEuler)) ==
+              "symplectic-euler",
+          "symplectic Euler time integrator name is stable");
 }
 void test_hllc_riemann() {
     using namespace sph::math;
@@ -1688,6 +1693,43 @@ void test_solver_integration() {
     viscous_solver.particles().material[0] = sph::material_fluid;
     check(viscous_solver.recommended_dt(Real(1)) < Real(1e-3),
           "viscous CFL limits the time step");
+
+    sph::physics::SphSolver<B>::Params ballistic;
+    ballistic.dimension = 2;
+    ballistic.h = Real(0.2);
+    ballistic.rho0 = Real(1000);
+    ballistic.c0 = Real(1);
+    ballistic.gravity = sph::Vec3(0, -10, 0);
+    ballistic.density_scheme = sph::math::DensityScheme::Continuity;
+
+    const Real dt = Real(1e-4);
+    ballistic.time_integrator = sph::time::TimeIntegrator::VelocityVerlet;
+    sph::physics::SphSolver<B> verlet_ballistic(domain, ballistic);
+    sph::ParticleSet<B>& vp = verlet_ballistic.particles();
+    vp.resize(1);
+    vp.position[0] = sph::Vec3(0.5, 0.5, 0);
+    vp.mass[0] = Real(1);
+    vp.density[0] = Real(1000);
+    vp.material[0] = sph::material_fluid;
+    verlet_ballistic.reset_density();
+    verlet_ballistic.step(dt);
+    check(std::fabs(vp.position[0].y -
+                    (Real(0.5) - Real(0.5) * Real(10) * dt * dt)) < Real(1e-12),
+          "velocity Verlet is exact for constant acceleration");
+
+    ballistic.time_integrator = sph::time::TimeIntegrator::SymplecticEuler;
+    sph::physics::SphSolver<B> euler_ballistic(domain, ballistic);
+    sph::ParticleSet<B>& ep = euler_ballistic.particles();
+    ep.resize(1);
+    ep.position[0] = sph::Vec3(0.5, 0.5, 0);
+    ep.mass[0] = Real(1);
+    ep.density[0] = Real(1000);
+    ep.material[0] = sph::material_fluid;
+    euler_ballistic.reset_density();
+    euler_ballistic.step(dt);
+    check(std::fabs(ep.position[0].y -
+                    (Real(0.5) - Real(10) * dt * dt)) < Real(1e-12),
+          "symplectic Euler takes a full acceleration step");
 }
 
 void test_turbulence_models() {

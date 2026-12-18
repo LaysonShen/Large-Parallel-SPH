@@ -153,6 +153,7 @@ max = 0.35 0.45 0
 | `alpha` | real | `0.1` | Monaghan 人工粘性系数 |
 | `restitution` | real | `0.3` | 粒子撞到计算域边界时的恢复系数 |
 | `cfl` | real | `0.25` | CFL 系数 |
+| `time_integrator` | string | `symplectic-euler` | `symplectic-euler` 或 `velocity-verlet` |
 | `gravity` | vec3 | `0 -9.81 0` | 体积力加速度 |
 | `density_scheme` | string | `summation` | `summation`、`continuity` 或 `mixed`（每 10 步用一次 summation 重置） |
 | `density_diffusion` | real | `0` | δ-SPH 密度扩散系数，用于抑制压力噪声 |

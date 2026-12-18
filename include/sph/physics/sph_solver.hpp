@@ -22,6 +22,7 @@
 #include "sph/physics/eos.hpp"
 #include "sph/physics/implicit_viscosity.hpp"
 #include "sph/physics/pressure_projection.hpp"
+#include "sph/time/integrators.hpp"
 #include "sph/turbulence/smagorinsky.hpp"
 #include "sph/turbulence/dynamic_smagorinsky.hpp"
 #include "sph/turbulence/filter_width.hpp"
@@ -51,6 +52,7 @@ public:
         Real alpha;
         Real restitution;
         Real cfl;
+        time::TimeIntegrator time_integrator;
         Vec3 gravity;
         math::DensityScheme density_scheme;
         Real density_diffusion;
@@ -91,7 +93,9 @@ public:
         Params()
             : dimension(2), h(Real(0.02)), rho0(Real(1000)), c0(Real(20)),
               gamma(Real(7)), alpha(Real(0.1)), restitution(Real(0.3)),
-              cfl(Real(0.25)), gravity(Real(0), Real(-9.81), Real(0)),
+              cfl(Real(0.25)),
+              time_integrator(time::TimeIntegrator::SymplecticEuler),
+              gravity(Real(0), Real(-9.81), Real(0)),
               density_scheme(math::DensityScheme::Summation),
               density_diffusion(Real(0)),
               pressure_gradient_scheme(math::PressureGradientScheme::Symmetric),
@@ -148,38 +152,11 @@ public:
     }
 
     void step(Real dt) {
-        rebuild_cells();
-        compute_density(dt);
-        if (params_.dg_density_filter) apply_dg_density_filter(dt);
-        compute_pressure();
-        compute_acceleration();
-        integrate(dt);
-        if (params_.implicit_viscosity && params_.kinematic_viscosity > Real(0)) {
-            const ImplicitViscousResult result = implicit_viscous_step(
-                particles_, cells_, domain_, params_.kinematic_viscosity,
-                params_.h, params_.dimension, dt, params_.viscosity_scheme,
-                params_.implicit_viscosity_solver,
-                params_.implicit_viscosity_preconditioner,
-                params_.implicit_viscosity_options);
-            if (!result.converged()) {
-                throw std::runtime_error(
-                    "implicit viscous solve did not converge");
-            }
+        if (params_.time_integrator == time::TimeIntegrator::VelocityVerlet) {
+            step_velocity_verlet(dt);
+        } else {
+            step_symplectic_euler(dt);
         }
-        if (params_.implicit_pressure) {
-            const PressureProjectionResult projection =
-                implicit_pressure_projection(
-                    particles_, cells_, domain_, params_.h, params_.dimension,
-                    params_.rho0, dt, params_.implicit_pressure_solver,
-                    params_.implicit_pressure_preconditioner,
-                    params_.implicit_pressure_options);
-            if (!projection.converged) {
-                throw std::runtime_error(
-                    "implicit pressure projection did not converge");
-            }
-        }
-        if (params_.turbulence_transport) update_turbulence(dt);
-        enforce_domain();
     }
 
     // Optional main-loop coupling: deposit the particle density on a DG grid,
@@ -662,6 +639,86 @@ private:
         });
     }
 
+    void step_symplectic_euler(Real dt) {
+        rebuild_cells();
+        compute_density(dt);
+        if (params_.dg_density_filter) apply_dg_density_filter(dt);
+        compute_pressure();
+        compute_acceleration();
+        integrate(dt);
+        finish_step(dt);
+    }
+
+    void step_velocity_verlet(Real dt) {
+        rebuild_cells();
+        compute_density(dt);
+        if (params_.dg_density_filter) apply_dg_density_filter(dt);
+        compute_pressure();
+        compute_acceleration();
+        integrate_half_kick_and_drift(dt);
+        // Re-evaluate forces at the new positions.  A zero density step keeps a
+        // continuity update from advancing twice; summation density is still
+        // recomputed from the new positions.
+        rebuild_cells();
+        compute_density(Real(0));
+        compute_pressure();
+        compute_acceleration();
+        integrate_half_kick(dt);
+        finish_step(dt);
+    }
+
+    void finish_step(Real dt) {
+        if (params_.implicit_viscosity && params_.kinematic_viscosity > Real(0)) {
+            const ImplicitViscousResult result = implicit_viscous_step(
+                particles_, cells_, domain_, params_.kinematic_viscosity,
+                params_.h, params_.dimension, dt, params_.viscosity_scheme,
+                params_.implicit_viscosity_solver,
+                params_.implicit_viscosity_preconditioner,
+                params_.implicit_viscosity_options);
+            if (!result.converged()) {
+                throw std::runtime_error(
+                    "implicit viscous solve did not converge");
+            }
+        }
+        if (params_.implicit_pressure) {
+            const PressureProjectionResult projection =
+                implicit_pressure_projection(
+                    particles_, cells_, domain_, params_.h, params_.dimension,
+                    params_.rho0, dt, params_.implicit_pressure_solver,
+                    params_.implicit_pressure_preconditioner,
+                    params_.implicit_pressure_options);
+            if (!projection.converged) {
+                throw std::runtime_error(
+                    "implicit pressure projection did not converge");
+            }
+        }
+        if (params_.turbulence_transport) update_turbulence(dt);
+        enforce_domain();
+    }
+
+    void integrate_half_kick_and_drift(Real dt) {
+        const Size n = particles_.local_count;
+        const Vec3View pos = particles_.position;
+        const Vec3View vel = particles_.velocity;
+        const Vec3View acc = particles_.acceleration;
+        const IndexView material = particles_.material;
+        Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
+            if (material(i) == material_boundary) return;
+            vel(i) = vel(i) + acc(i) * (Real(0.5) * dt);
+            pos(i) = pos(i) + vel(i) * dt;
+        });
+    }
+
+    void integrate_half_kick(Real dt) {
+        const Size n = particles_.local_count;
+        const Vec3View vel = particles_.velocity;
+        const Vec3View acc = particles_.acceleration;
+        const IndexView material = particles_.material;
+        Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
+            if (material(i) == material_boundary) return;
+            vel(i) = vel(i) + acc(i) * (Real(0.5) * dt);
+        });
+    }
     void integrate(Real dt) {
         const Size n = particles_.local_count;
         const Vec3View pos = particles_.position;

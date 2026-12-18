@@ -1,11 +1,35 @@
 #pragma once
 
 #include <cstddef>
+#include <stdexcept>
+#include <string>
 
 #include "sph/core/types.hpp"
 
 namespace sph {
 namespace time {
+
+enum class TimeIntegrator { SymplecticEuler, VelocityVerlet };
+
+inline const char* time_integrator_name(TimeIntegrator integrator) {
+    switch (integrator) {
+    case TimeIntegrator::SymplecticEuler: return "symplectic-euler";
+    case TimeIntegrator::VelocityVerlet: return "velocity-verlet";
+    }
+    return "symplectic-euler";
+}
+
+inline TimeIntegrator parse_time_integrator(const std::string& value) {
+    if (value == "euler" || value == "symplectic-euler" ||
+        value == "symplectic_euler") {
+        return TimeIntegrator::SymplecticEuler;
+    }
+    if (value == "verlet" || value == "velocity-verlet" ||
+        value == "velocity_verlet") {
+        return TimeIntegrator::VelocityVerlet;
+    }
+    throw std::invalid_argument("unknown time integrator: " + value);
+}
 
 template <class State>
 State axpy(Real a, const State& x, const State& y) {
