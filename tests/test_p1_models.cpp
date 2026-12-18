@@ -802,6 +802,45 @@ void test_euler2d_directional_split() {
     }
     check(muscl_matches,
           "2D MUSCL matches the 1D MUSCL solver on y-uniform data");
+
+    Euler2dSolver vertical(ny, nx, Real(0.16), Real(1), gamma, EulerFlux::Hllc,
+                           EulerBoundary::Transmissive, Splitting::Lie);
+    Euler1dSolver vertical_reference(nx, Real(1), gamma, EulerFlux::Hllc,
+                                    EulerBoundary::Transmissive);
+    for (int j = 0; j < nx; ++j) {
+        const Real y = (static_cast<Real>(j) + Real(0.5)) * vertical.dy();
+        PrimitiveState2D state2d;
+        PrimitiveState state1d;
+        if (y < Real(0.5)) {
+            state2d.density = state1d.density = Real(1);
+            state2d.velocity_y = state1d.velocity = Real(0);
+            state2d.velocity_x = Real(0);
+            state2d.pressure = state1d.pressure = Real(1);
+        } else {
+            state2d.density = state1d.density = Real(0.125);
+            state2d.velocity_y = state1d.velocity = Real(0);
+            state2d.velocity_x = Real(0);
+            state2d.pressure = state1d.pressure = Real(0.1);
+        }
+        for (int i = 0; i < ny; ++i) vertical.set_primitive(i, j, state2d);
+        vertical_reference.set_primitive(j, state1d);
+    }
+    for (int step = 0; step < 100; ++step) {
+        vertical.step(dt, true);
+        vertical_reference.step(dt, true);
+    }
+    bool vertical_matches = true;
+    for (int j = 0; j < nx; ++j) {
+        const PrimitiveState2D two = vertical.primitive(ny / 2, j);
+        const PrimitiveState one = vertical_reference.primitive(j);
+        vertical_matches =
+            vertical_matches &&
+            std::fabs(two.density - one.density) < Real(1e-12) &&
+            std::fabs(two.velocity_y - one.velocity) < Real(1e-12) &&
+            std::fabs(two.pressure - one.pressure) < Real(1e-12);
+    }
+    check(vertical_matches,
+          "2D y-sweep matches the 1D solver on x-uniform data");
 }
 void test_euler2d_two_dimensional_blast() {
     using namespace sph::math;

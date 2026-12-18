@@ -88,7 +88,10 @@ private:
                 PrimitiveState state;
                 state.density = cell.density;
                 state.velocity = cell.velocity_x;
-                state.pressure = cell.pressure;
+                state.pressure =
+                    cell.pressure + Real(0.5) * (gamma_ - Real(1)) *
+                                        cell.density * cell.velocity_y *
+                                        cell.velocity_y;
                 line.set_primitive(i, state);
             }
             line.step(dt, high_order);
@@ -97,7 +100,11 @@ private:
                 const PrimitiveState state = line.primitive(i);
                 cell.density = state.density;
                 cell.velocity_x = state.velocity;
-                cell.pressure = state.pressure;
+                cell.pressure =
+                    state.pressure - Real(0.5) * (gamma_ - Real(1)) *
+                                        state.density * cell.velocity_y *
+                                        cell.velocity_y;
+                if (cell.pressure < Real(1e-12)) cell.pressure = Real(1e-12);
             }
         }
     }
@@ -111,7 +118,10 @@ private:
                 PrimitiveState state;
                 state.density = cell.density;
                 state.velocity = cell.velocity_y;
-                state.pressure = cell.pressure;
+                state.pressure =
+                    cell.pressure + Real(0.5) * (gamma_ - Real(1)) *
+                                        cell.density * cell.velocity_x *
+                                        cell.velocity_x;
                 line.set_primitive(j, state);
             }
             line.step(dt, high_order);
@@ -120,7 +130,11 @@ private:
                 const PrimitiveState state = line.primitive(j);
                 cell.density = state.density;
                 cell.velocity_y = state.velocity;
-                cell.pressure = state.pressure;
+                cell.pressure =
+                    state.pressure - Real(0.5) * (gamma_ - Real(1)) *
+                                        state.density * cell.velocity_x *
+                                        cell.velocity_x;
+                if (cell.pressure < Real(1e-12)) cell.pressure = Real(1e-12);
             }
         }
     }
