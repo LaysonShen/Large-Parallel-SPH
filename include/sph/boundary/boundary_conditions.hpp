@@ -10,6 +10,8 @@ namespace boundary {
 
 enum class BoundaryKind {
     Wall,
+    SlipWall,
+    NoSlipWall,
     Inlet,
     Outlet,
     FarField,
@@ -30,6 +32,14 @@ struct FaceBoundary {
 
     static FaceBoundary wall(Real restitution = Real(0.3)) {
         return FaceBoundary(BoundaryKind::Wall, Vec3(), restitution);
+    }
+
+    static FaceBoundary slip_wall() {
+        return FaceBoundary(BoundaryKind::SlipWall, Vec3());
+    }
+
+    static FaceBoundary no_slip_wall(const Vec3& wall_velocity = Vec3()) {
+        return FaceBoundary(BoundaryKind::NoSlipWall, wall_velocity);
     }
 
     static FaceBoundary inlet(const Vec3& velocity) {
@@ -109,6 +119,12 @@ SPH_HD inline void apply_face_boundary(Real& coordinate, Vec3& velocity,
         if (normal * outward_sign > Real(0)) {
             normal = -face.restitution * normal;
         }
+        break;
+    case BoundaryKind::SlipWall:
+        if (normal * outward_sign > Real(0)) normal = -normal;
+        break;
+    case BoundaryKind::NoSlipWall:
+        velocity = face.velocity;
         break;
     case BoundaryKind::Inlet:
         velocity = face.velocity;

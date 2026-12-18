@@ -176,7 +176,7 @@ max = 0.35 0.45 0
 | `output_interval` | int | `50` | 每隔多少步输出一帧；`0` 表示不输出 |
 | `output_dir` | string | `out` | 输出目录 |
 | `output_format` | string | `vtk` | `vtk`、`vtp`、`tecplot` 或 `cgns` |
-| `boundary_x_min` 等 | string | `wall` | 六个面：`wall`、`inlet`、`outlet`、`farfield`、`open` |
+| `boundary_x_min` 等 | string | `wall` | 六个面：`wall`、`slip_wall`、`no_slip_wall`、`inlet`、`outlet`、`farfield`、`open` |
 | `inlet_velocity` | vec3 | `1 0 0` | 入口面速度 |
 | `outlet_velocity` | vec3 | `0 0 0` | 出口面速度 |
 | `farfield_velocity` | vec3 | `1 0 0` | 远场面速度 |

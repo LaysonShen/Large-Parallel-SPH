@@ -133,6 +133,20 @@ public:
                               ? params_.cfl * SPH_SQRT(params_.h / global_amax)
                               : dt_max;
         Real dt = dt_v < dt_a ? dt_v : dt_a;
+        Real nu_effective = params_.kinematic_viscosity;
+        if (params_.turbulence_model ==
+            turbulence::TurbulenceModel::SpalartAllmaras) {
+            nu_effective += params_.sa_model.eddy_viscosity(params_.sa_nu_tilde);
+        } else if (params_.turbulence_model ==
+                   turbulence::TurbulenceModel::Ddes) {
+            nu_effective += params_.ddes_model.eddy_viscosity(
+                params_.sa_nu_tilde, Real(0), params_.sa_wall_distance);
+        }
+        if (nu_effective > Real(0)) {
+            const Real dt_visc =
+                params_.cfl * params_.h * params_.h / nu_effective;
+            if (dt_visc < dt) dt = dt_visc;
+        }
         return dt < dt_max ? dt : dt_max;
     }
 

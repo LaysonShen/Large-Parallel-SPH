@@ -39,6 +39,12 @@ sph::boundary::FaceBoundary make_face_boundary(const std::string& kind,
                                                const sph::Vec3& velocity,
                                                sph::Real restitution) {
     if (kind == "wall") return sph::boundary::FaceBoundary::wall(restitution);
+    if (kind == "slip_wall" || kind == "slip") {
+        return sph::boundary::FaceBoundary::slip_wall();
+    }
+    if (kind == "no_slip_wall" || kind == "no-slip" || kind == "noslip") {
+        return sph::boundary::FaceBoundary::no_slip_wall(velocity);
+    }
     if (kind == "inlet") return sph::boundary::FaceBoundary::inlet(velocity);
     if (kind == "outlet") return sph::boundary::FaceBoundary::outlet(velocity);
     if (kind == "farfield" || kind == "far_field") {

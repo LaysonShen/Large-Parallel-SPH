@@ -69,6 +69,22 @@ void test_boundary_faces() {
         check(v.x == Real(2), "open keeps tangential velocity");
         check(v.y == Real(0), "open removes outward normal velocity");
     }
+    {
+        Real x = -1;
+        Vec3 v(-2, 1, 0);
+        apply_face_boundary(x, v, 0, 0, Real(-1),
+                            FaceBoundary::slip_wall());
+        check(v.x == Real(2), "slip wall reflects the normal velocity");
+        check(v.y == Real(1), "slip wall keeps tangential velocity");
+    }
+    {
+        Real x = -1;
+        Vec3 v(-2, 1, 0);
+        apply_face_boundary(x, v, 0, 0, Real(-1),
+                            FaceBoundary::no_slip_wall(Vec3(0, 0, 0)));
+        check(v.x == Real(0) && v.y == Real(0),
+              "no-slip wall imposes the wall velocity");
+    }
 
     BoundaryConditions conditions;
     conditions.face(0, true) = FaceBoundary::inlet(Vec3(1, 0, 0));
@@ -165,6 +181,26 @@ void test_viscosity_schemes() {
     check(morris > Real(0), "Morris viscosity pair weight is positive");
     check(parse_viscosity_scheme("morris") == ViscosityScheme::Morris,
           "Morris viscosity scheme parses");
+}
+void test_wall_function() {
+    using namespace sph::boundary;
+    WallFunction wall;
+    const Real nu = Real(1e-5);
+    const Real u_tau = Real(0.1);
+    const Real viscous_distance = Real(1e-5);
+    const Real log_distance = Real(1e-2);
+    const Real yp_viscous = wall.y_plus(viscous_distance, u_tau, nu);
+    check(yp_viscous < wall.y_plus_laminar,
+          "wall function viscous sample is below y+ 11.6");
+    check(std::fabs(wall.velocity(viscous_distance, u_tau, nu) -
+                    u_tau * yp_viscous) < Real(1e-12),
+          "wall function uses the viscous sublayer below y+ 11.6");
+    check(wall.eddy_viscosity(viscous_distance, u_tau, nu) == Real(0),
+          "wall function has no eddy viscosity in the viscous sublayer");
+    check(wall.velocity(log_distance, u_tau, nu) > Real(0),
+          "wall function log-layer velocity is positive");
+    check(wall.eddy_viscosity(log_distance, u_tau, nu) > Real(0),
+          "wall function has eddy viscosity in the log layer");
 }
 void test_more_limiters() {
     using namespace sph::math;
@@ -530,6 +566,16 @@ void test_solver_integration() {
         check(std::isfinite(rp.density[i]) && rp.density[i] > 0,
               "Riemann pressure density is positive and finite");
     }
+
+    params.kinematic_viscosity = Real(1000);
+    sph::physics::SphSolver<B> viscous_solver(domain, params);
+    viscous_solver.particles().resize(1);
+    viscous_solver.particles().position[0] = sph::Vec3(0.5, 0.5, 0);
+    viscous_solver.particles().mass[0] = Real(1);
+    viscous_solver.particles().density[0] = Real(1000);
+    viscous_solver.particles().material[0] = sph::material_fluid;
+    check(viscous_solver.recommended_dt(Real(1)) < Real(1e-3),
+          "viscous CFL limits the time step");
 }
 
 void test_turbulence_models() {
@@ -684,6 +730,7 @@ int main() {
     test_weno5();
     test_flux_limiters();
     test_more_limiters();
+    test_wall_function();
     test_mat3();
     test_dynamic_smagorinsky();
     test_viscosity_schemes();
