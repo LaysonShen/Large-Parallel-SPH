@@ -298,6 +298,48 @@ void test_pressure_projection() {
     check(finite(particles.velocity[0]) && finite(particles.velocity[1]),
           "pressure projection keeps velocities finite");
 }
+void test_aerodynamic_metrics() {
+    const Real pi = Real(3.14159265358979323846);
+    const int samples = 360;
+    std::vector<sph::validation::SurfaceSample> surface(
+        static_cast<sph::Size>(samples));
+    for (int i = 0; i < samples; ++i) {
+        const Real theta = Real(2) * pi * static_cast<Real>(i) /
+                           static_cast<Real>(samples);
+        surface[static_cast<sph::Size>(i)] = sph::validation::SurfaceSample(
+            Vec3(std::cos(theta), std::sin(theta), 0), Real(0));
+    }
+    for (int i = 0; i < samples; ++i) {
+        const Real theta = Real(2) * pi * static_cast<Real>(i) /
+                           static_cast<Real>(samples);
+        surface[static_cast<sph::Size>(i)].pressure =
+            Real(0.5) * (Real(1) - Real(4) * std::sin(theta) * std::sin(theta));
+    }
+    const sph::validation::ForceCoefficients potential =
+        sph::validation::pressure_force_coefficients(
+            surface, Real(1), Real(1), Real(0), Real(2));
+    check(std::fabs(potential.drag) < Real(1e-12),
+          "potential cylinder has zero pressure drag");
+    check(std::fabs(potential.lift) < Real(1e-12),
+          "non-rotating cylinder has zero lift");
+
+    for (int i = 0; i < samples; ++i) {
+        const Real theta = Real(2) * pi * static_cast<Real>(i) /
+                           static_cast<Real>(samples);
+        surface[static_cast<sph::Size>(i)].pressure +=
+            Real(0.1) * std::sin(theta);
+    }
+    const sph::validation::ForceCoefficients lifting =
+        sph::validation::pressure_force_coefficients(
+            surface, Real(1), Real(1), Real(0), Real(2));
+    check(lifting.lift < Real(0),
+          "higher pressure on the upper surface produces downward lift");
+
+    check(std::fabs(sph::validation::pressure_coefficient(
+                        Real(1.5), Real(1), Real(1), Real(1)) - Real(1)) <
+              Real(1e-15),
+          "pressure coefficient normalization");
+}
 void test_force_history() {
     const Real pi = Real(3.14159265358979323846);
     const Real frequency = Real(2);
@@ -1228,6 +1270,7 @@ int main() {
     test_dg2d_limiter();
     test_dg_sph_coupling();
     test_force_history();
+    test_aerodynamic_metrics();
     test_pressure_projection();
     test_wall_function_coupling();
     test_boundary_force();
