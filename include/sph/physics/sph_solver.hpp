@@ -85,6 +85,7 @@ public:
         bool outlet_sponge;
         Real outlet_sponge_width;
         Real outlet_sponge_strength;
+        Real inlet_ramp_time;
         bool dg_density_filter;
         Real dg_filter_strength;
         int dg_cells_x;
@@ -120,7 +121,8 @@ public:
                   linalg::PreconditionerKind::IluZero),
               implicit_viscosity_options(), ghost_fluid_boundary(false),
               outlet_sponge(false), outlet_sponge_width(Real(0.1)),
-              outlet_sponge_strength(Real(10)), dg_density_filter(false),
+              outlet_sponge_strength(Real(10)), inlet_ramp_time(Real(0)),
+              dg_density_filter(false),
               dg_filter_strength(Real(0.5)), dg_cells_x(8), dg_cells_y(8),
               dg_velocity(), implicit_pressure(false),
               implicit_pressure_solver(linalg::SolverKind::BiCGSTAB),
@@ -159,6 +161,7 @@ public:
     }
 
     void step(Real dt) {
+        elapsed_time_ += dt;
         if (params_.time_integrator == time::TimeIntegrator::VelocityVerlet) {
             step_velocity_verlet(dt);
         } else {
@@ -259,6 +262,8 @@ public:
             }
         });
     }
+    Real elapsed_time() const { return elapsed_time_; }
+
     Real recommended_dt(Real dt_max) const {
         const Size n = particles_.local_count;
         if (n == 0) return dt_max;
@@ -1045,6 +1050,29 @@ private:
         const IndexView material = particles_.material;
         const Domain domain = domain_;
         const boundary::BoundaryConditions bc = boundary_conditions_;
+        Real ramp = Real(1);
+        if (params_.inlet_ramp_time > Real(0)) {
+            ramp = elapsed_time_ / params_.inlet_ramp_time;
+            if (ramp > Real(1)) ramp = Real(1);
+        }
+        boundary::FaceBoundary x_min = bc.x_min;
+        boundary::FaceBoundary x_max = bc.x_max;
+        boundary::FaceBoundary y_min = bc.y_min;
+        boundary::FaceBoundary y_max = bc.y_max;
+        boundary::FaceBoundary z_min = bc.z_min;
+        boundary::FaceBoundary z_max = bc.z_max;
+        if (x_min.kind == boundary::BoundaryKind::Inlet ||
+            x_min.kind == boundary::BoundaryKind::FarField) x_min.velocity *= ramp;
+        if (x_max.kind == boundary::BoundaryKind::Inlet ||
+            x_max.kind == boundary::BoundaryKind::FarField) x_max.velocity *= ramp;
+        if (y_min.kind == boundary::BoundaryKind::Inlet ||
+            y_min.kind == boundary::BoundaryKind::FarField) y_min.velocity *= ramp;
+        if (y_max.kind == boundary::BoundaryKind::Inlet ||
+            y_max.kind == boundary::BoundaryKind::FarField) y_max.velocity *= ramp;
+        if (z_min.kind == boundary::BoundaryKind::Inlet ||
+            z_min.kind == boundary::BoundaryKind::FarField) z_min.velocity *= ramp;
+        if (z_max.kind == boundary::BoundaryKind::Inlet ||
+            z_max.kind == boundary::BoundaryKind::FarField) z_max.velocity *= ramp;
 
         Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
             if (material(i) == material_boundary) return;
@@ -1054,21 +1082,21 @@ private:
 
             if (domain.axis_active(0) && !domain.is_periodic(0)) {
                 boundary::apply_face_boundary(p.x, v, 0, domain.lower.x,
-                                              Real(-1), bc.x_min);
+                                              Real(-1), x_min);
                 boundary::apply_face_boundary(p.x, v, 0, domain.upper.x,
-                                              Real(1), bc.x_max);
+                                              Real(1), x_max);
             }
             if (domain.axis_active(1) && !domain.is_periodic(1)) {
                 boundary::apply_face_boundary(p.y, v, 1, domain.lower.y,
-                                              Real(-1), bc.y_min);
+                                              Real(-1), y_min);
                 boundary::apply_face_boundary(p.y, v, 1, domain.upper.y,
-                                              Real(1), bc.y_max);
+                                              Real(1), y_max);
             }
             if (domain.axis_active(2) && !domain.is_periodic(2)) {
                 boundary::apply_face_boundary(p.z, v, 2, domain.lower.z,
-                                              Real(-1), bc.z_min);
+                                              Real(-1), z_min);
                 boundary::apply_face_boundary(p.z, v, 2, domain.upper.z,
-                                              Real(1), bc.z_max);
+                                              Real(1), z_max);
             }
 
             pos(i) = p;
@@ -1085,6 +1113,7 @@ private:
     ParticleSet<Backend> particles_;
     neighbor::CellList<Backend> cells_;
     RealView strain_magnitude_;
+    Real elapsed_time_ = Real(0);
 };
 
 } // namespace physics

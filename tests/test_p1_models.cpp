@@ -2111,10 +2111,44 @@ void test_outlet_sponge() {
           "outlet sponge leaves particles outside the layer unchanged");
 }
 
+void test_inlet_ramp() {
+    const sph::Domain domain(sph::Vec3(0, 0, 0), sph::Vec3(1, 1, 0),
+                             sph::Vec3i(0, 0, 0));
+    sph::physics::SphSolver<B>::Params params;
+    params.dimension = 2;
+    params.inlet_ramp_time = Real(1);
+    sph::physics::SphSolver<B> solver(domain, params);
+    sph::boundary::BoundaryConditions boundaries;
+    boundaries.x_min = sph::boundary::FaceBoundary::inlet(
+        sph::Vec3(Real(2), Real(0), Real(0)));
+    solver.set_boundary_conditions(boundaries);
+    sph::ParticleSet<B>& particles = solver.particles();
+    particles.resize(1);
+    particles.position[0] = sph::Vec3(Real(-0.01), Real(0.5), Real(0));
+    particles.material[0] = sph::material_fluid;
+
+    solver.step(Real(0.25));
+    check(std::fabs(particles.velocity[0].x - Real(0.5)) < Real(1e-12),
+          "inlet ramp applies a quarter of the target velocity");
+    particles.position[0] = sph::Vec3(Real(-0.01), Real(0.5), Real(0));
+    particles.velocity[0] = sph::Vec3();
+    solver.step(Real(0.25));
+    check(std::fabs(particles.velocity[0].x - Real(1)) < Real(1e-12),
+          "inlet ramp applies half of the target velocity");
+    particles.position[0] = sph::Vec3(Real(-0.01), Real(0.5), Real(0));
+    particles.velocity[0] = sph::Vec3();
+    solver.step(Real(0.5));
+    check(std::fabs(particles.velocity[0].x - Real(2)) < Real(1e-12),
+          "inlet ramp reaches the target velocity");
+    check(std::fabs(solver.elapsed_time() - Real(1)) < Real(1e-12),
+          "solver tracks elapsed time for the ramp");
+}
+
 int main() {
     test_boundary_faces();
     test_ghost_fluid_boundary();
     test_outlet_sponge();
+    test_inlet_ramp();
     test_discretization_parsing();
     test_smagorinsky();
     test_turbulence_models();

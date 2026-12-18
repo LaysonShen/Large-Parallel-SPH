@@ -125,6 +125,8 @@ int run(const std::string& path) {
         cfg.real("turbulence_sigma_nu", scene.params.turbulence_sigma_nu);
     scene.params.wall_function_enabled =
         cfg.boolean("wall_function", false);
+    scene.params.inlet_ramp_time =
+        cfg.real("inlet_ramp_time", sph::Real(0));
     scene.params.outlet_sponge = cfg.boolean("outlet_sponge", false);
     scene.params.outlet_sponge_width =
         cfg.real("outlet_sponge_width", sph::Real(0.1));
