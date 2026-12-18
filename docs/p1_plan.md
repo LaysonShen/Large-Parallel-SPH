@@ -31,7 +31,7 @@
   - [x] HLLC、HLL、Rusanov、Roe Riemann 求解器；HLLC + MUSCL 的 Sod 激波管测试。
   - [ ] DG 与 SPH/网格后端的高阶积分和限制器。
 - [ ] `include/sph/math/kernel.hpp` 扩展
-  - [ ] Wendland C2/C4/C6（编译期选择）。
+  - [x] Wendland C2/C4/C6（模板选择，归一化数值积分）。
   - [ ] 支持不同维度的归一化和导数。
   - [ ] 核支撑半径与 `h` 的显式约定。
 - [ ] 时间积分
@@ -120,7 +120,7 @@
   - [ ] 壁面函数与近壁处理。
 - [ ] 湍流统计
   - [ ] 时间平均、RMS、能谱。
-  - [ ] 涡量、Q 判据、Lambda2。
+  - [x] 涡量、Q 判据、Lambda2。
 - [ ] 模型验证
   - [ ] 圆柱绕流的 Strouhal 数、Cd、Cl。
   - [ ] NACA0012 的 Cp、Cl、Cd。

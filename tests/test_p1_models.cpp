@@ -266,6 +266,57 @@ void test_rans_models() {
     check(std::isfinite(kw.omega_source(Real(1), Real(1), sst_production, f1)),
           "k-omega source is finite");
 }
+void test_turbulence_statistics() {
+    using namespace sph::turbulence;
+    const sph::Real rotation[3][3] = {{0, -1, 0}, {1, 0, 0}, {0, 0, 0}};
+    const sph::Vec3 omega = vorticity(rotation);
+    check(std::fabs(omega.z - Real(2)) < Real(1e-12),
+          "vorticity of solid-body rotation is 2 omega");
+    check(std::fabs(q_criterion(rotation) - Real(1)) < Real(1e-12),
+          "Q criterion is positive for pure rotation");
+    check(lambda2(rotation) < Real(0),
+          "Lambda2 is negative in a rotation-dominated flow");
+    const sph::Real shear[3][3] = {{0, 1, 0}, {0, 0, 0}, {0, 0, 0}};
+    check(std::fabs(q_criterion(shear)) < Real(1e-12),
+          "Q criterion vanishes for pure shear");
+}
+void test_wendland_kernels() {
+    using namespace sph::math;
+    auto integral = [](auto kernel, int dimension) {
+        const Real radius = kernel.support_radius();
+        const int samples = 2000;
+        const Real dr = radius / static_cast<Real>(samples);
+        Real sum = Real(0);
+        for (int i = 0; i <= samples; ++i) {
+            const Real r = static_cast<Real>(i) * dr;
+            Real radial = kernel.value(r);
+            for (int d = 1; d < dimension; ++d) radial *= r;
+            const Real weight = (i == 0 || i == samples)
+                                    ? Real(1)
+                                    : (i % 2 == 0 ? Real(2) : Real(4));
+            sum += weight * radial;
+        }
+        sum *= dr / Real(3);
+        Real surface = Real(2);
+        if (dimension == 2) surface = Real(2) * Real(3.14159265358979323846);
+        if (dimension >= 3) surface = Real(4) * Real(3.14159265358979323846);
+        return surface * sum;
+    };
+
+    WendlandC2 c2(Real(0.1), 2);
+    WendlandC4 c4(Real(0.1), 3);
+    WendlandC6 c6(Real(0.1), 1);
+    check(std::fabs(integral(c2, 2) - Real(1)) < Real(1e-5),
+          "Wendland C2 is normalized in 2D");
+    check(std::fabs(integral(c4, 3) - Real(1)) < Real(1e-5),
+          "Wendland C4 is normalized in 3D");
+    check(std::fabs(integral(c6, 1) - Real(1)) < Real(1e-5),
+          "Wendland C6 is normalized in 1D");
+    check(c2.value(c2.support_radius()) == Real(0),
+          "Wendland support is compact");
+    check(c4.derivative(Real(0.5) * c4.support_radius()) < Real(0),
+          "Wendland derivative is negative inside support");
+}
 void test_time_integrators() {
     using namespace sph::time;
     auto oscillator = [](Real, const std::vector<Real>& y) {
@@ -639,6 +690,8 @@ int main() {
     test_more_fluxes();
     test_wale();
     test_rans_models();
+    test_turbulence_statistics();
+    test_wendland_kernels();
     test_time_integrators();
     test_dg_advection();
     test_hllc_riemann();
