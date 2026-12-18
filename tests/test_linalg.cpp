@@ -75,6 +75,15 @@ void test_poisson_cg() {
         if (error > max_error) max_error = error;
     }
     check(max_error < sph::Real(1e-8), "CG matches the exact solution");
+
+    std::vector<sph::Real> amg_solution;
+    const sph::linalg::SolverResult amg = sph::linalg::solve_sparse(
+        matrix, rhs, amg_solution, sph::linalg::SolverKind::ConjugateGradient,
+        sph::linalg::PreconditionerKind::Amg, options);
+    check(amg.converged, "AMG-CG converged");
+    check(sph::linalg::residual_norm(matrix, amg_solution, rhs) <
+              sph::Real(1e-8),
+          "AMG-CG residual is small");
 }
 
 void test_nonsymmetric_bicgstab() {
@@ -161,6 +170,15 @@ void test_nonsymmetric_bicgstab() {
     check(sph::linalg::residual_norm(matrix, ilu0_solution, rhs) <
               sph::Real(1e-8),
           "ILU(0)-preconditioned BiCGSTAB residual is small");
+
+    std::vector<sph::Real> amg_solution;
+    const sph::linalg::SolverResult amg = sph::linalg::solve_sparse(
+        matrix, rhs, amg_solution, sph::linalg::SolverKind::BiCGSTAB,
+        sph::linalg::PreconditionerKind::Amg, options);
+    check(amg.converged, "AMG-BiCGSTAB converged");
+    check(sph::linalg::residual_norm(matrix, amg_solution, rhs) <
+              sph::Real(1e-8),
+          "AMG-BiCGSTAB residual is small");
 }
 
 void test_ilu0_rejects_missing_diagonal() {

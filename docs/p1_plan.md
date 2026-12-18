@@ -82,7 +82,7 @@
   - [x] Jacobi（Eigen `DiagonalPreconditioner`）。
   - [x] SSOR（平滑器，并作为 BiCGSTAB/GMRES 预条件器）。
   - [x] ILU(0)（自研零填充）与 Eigen IncompleteLUT 阈值 ILU。
-  - [ ] AMG（可选，后续接入外部库或自研 simple AMG）。
+  - [x] AMG（两水平 V-cycle：成对聚合、Jacobi 平滑、精确粗网格求解）。
 - [ ] 分布式线性代数
   - [ ] MPI 行拥有权与 ghost column。
   - [ ] halo 交换接入 SpMV。

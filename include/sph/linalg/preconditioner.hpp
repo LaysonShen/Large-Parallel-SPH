@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <Eigen/Sparse>
+#include <Eigen/SparseLU>
 
 #include "sph/core/types.hpp"
 
@@ -134,5 +135,110 @@ private:
     bool initialized_;
 };
 
+// Two-level algebraic multigrid preconditioner.  Fine nodes are aggregated
+// in pairs, the coarse operator is R A P with P the piecewise-constant
+// prolongation, and the V-cycle uses damped Jacobi smoothing plus an exact
+// coarse solve.  It is intentionally small but follows the AMG structure.
+class AmgPreconditioner {
+public:
+    typedef int StorageIndex;
+    enum {
+        ColsAtCompileTime = Eigen::Dynamic,
+        MaxColsAtCompileTime = Eigen::Dynamic
+    };
+
+    AmgPreconditioner()
+        : n_(0), coarse_size_(0), omega_(Real(0.67)), sweeps_(2),
+          initialized_(false) {}
+
+    template <class MatType>
+    AmgPreconditioner& compute(const MatType& matrix) {
+        A_ = Eigen::SparseMatrix<Real>(matrix);
+        A_.makeCompressed();
+        n_ = static_cast<Size>(A_.rows());
+        if (A_.cols() != A_.rows()) {
+            throw std::invalid_argument("AMG requires a square matrix");
+        }
+        coarse_size_ = (n_ + 1) / 2;
+
+        std::vector<Eigen::Triplet<Real> > triplets;
+        triplets.reserve(n_);
+        for (Size i = 0; i < n_; ++i) {
+            triplets.push_back(Eigen::Triplet<Real>(
+                static_cast<Eigen::Index>(i),
+                static_cast<Eigen::Index>(i / 2), Real(1)));
+        }
+        P_.resize(static_cast<Eigen::Index>(n_),
+                  static_cast<Eigen::Index>(coarse_size_));
+        P_.setFromTriplets(triplets.begin(), triplets.end());
+        P_.makeCompressed();
+        R_ = P_.transpose();
+        coarse_ = R_ * A_ * P_;
+        coarse_.makeCompressed();
+
+        inverse_diagonal_.resize(static_cast<Eigen::Index>(n_));
+        for (Size i = 0; i < n_; ++i) {
+            const Real diagonal = A_.coeff(
+                static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(i));
+            inverse_diagonal_(static_cast<Eigen::Index>(i)) =
+                std::fabs(diagonal) > Real(1e-30) ? Real(1) / diagonal : Real(0);
+        }
+
+        coarse_solver_.compute(coarse_);
+        if (coarse_solver_.info() != Eigen::Success) {
+            throw std::runtime_error("AMG coarse solve factorization failed");
+        }
+        initialized_ = true;
+        return *this;
+    }
+
+    template <typename Rhs>
+    const Eigen::Solve<AmgPreconditioner, Rhs> solve(
+            const Eigen::MatrixBase<Rhs>& rhs) const {
+        return Eigen::Solve<AmgPreconditioner, Rhs>(*this, rhs.derived());
+    }
+
+    template <class Rhs, class Dest>
+    void _solve_impl(const Rhs& rhs, Dest& dest) const {
+        if (!initialized_) {
+            throw std::runtime_error("AMG preconditioner is not initialized");
+        }
+        const Eigen::VectorXd b = rhs;
+        Eigen::VectorXd x = Eigen::VectorXd::Zero(
+            static_cast<Eigen::Index>(n_));
+        smooth(b, x);
+        const Eigen::VectorXd residual = b - A_ * x;
+        const Eigen::VectorXd coarse_rhs = R_ * residual;
+        const Eigen::VectorXd coarse_error = coarse_solver_.solve(coarse_rhs);
+        x += P_ * coarse_error;
+        smooth(b, x);
+        dest = x;
+    }
+
+    Eigen::Index rows() const { return static_cast<Eigen::Index>(n_); }
+    Eigen::Index cols() const { return static_cast<Eigen::Index>(n_); }
+    Eigen::ComputationInfo info() const {
+        return initialized_ ? Eigen::Success : Eigen::NumericalIssue;
+    }
+
+private:
+    void smooth(const Eigen::VectorXd& b, Eigen::VectorXd& x) const {
+        for (int sweep = 0; sweep < sweeps_; ++sweep) {
+            x += omega_ * inverse_diagonal_.asDiagonal() * (b - A_ * x);
+        }
+    }
+
+    Size n_;
+    Size coarse_size_;
+    Real omega_;
+    int sweeps_;
+    bool initialized_;
+    Eigen::SparseMatrix<Real> A_;
+    Eigen::SparseMatrix<Real> P_;
+    Eigen::SparseMatrix<Real> R_;
+    Eigen::SparseMatrix<Real> coarse_;
+    Eigen::VectorXd inverse_diagonal_;
+    Eigen::SparseLU<Eigen::SparseMatrix<Real> > coarse_solver_;
+};
 } // namespace linalg
 } // namespace sph

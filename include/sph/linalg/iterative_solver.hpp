@@ -25,6 +25,7 @@ enum class PreconditionerKind {
     Jacobi,
     Ssor,
     IluZero,
+    Amg,
     Ilu
 };
 
@@ -196,15 +197,22 @@ inline SolverResult solve_sparse(
 
     SolverResult result;
     if (kind == SolverKind::ConjugateGradient) {
-        if (preconditioner != PreconditionerKind::Jacobi) {
+        if (preconditioner == PreconditionerKind::Jacobi) {
+            Eigen::ConjugateGradient<
+                Eigen::SparseMatrix<Real>,
+                Eigen::Lower | Eigen::Upper,
+                Eigen::DiagonalPreconditioner<Real> > solver;
+            result = detail::run(solver, matrix, b, x, options);
+        } else if (preconditioner == PreconditionerKind::Amg) {
+            Eigen::ConjugateGradient<
+                Eigen::SparseMatrix<Real>,
+                Eigen::Lower | Eigen::Upper,
+                AmgPreconditioner> solver;
+            result = detail::run(solver, matrix, b, x, options);
+        } else {
             throw std::invalid_argument(
-                "CG currently supports only the Jacobi preconditioner");
+                "CG supports only the Jacobi or AMG preconditioner");
         }
-        Eigen::ConjugateGradient<
-            Eigen::SparseMatrix<Real>,
-            Eigen::Lower | Eigen::Upper,
-            Eigen::DiagonalPreconditioner<Real> > solver;
-        result = detail::run(solver, matrix, b, x, options);
     } else if (kind == SolverKind::BiCGSTAB) {
         if (preconditioner == PreconditionerKind::Jacobi) {
             Eigen::BiCGSTAB<
@@ -220,6 +228,11 @@ inline SolverResult solve_sparse(
             Eigen::BiCGSTAB<
                 Eigen::SparseMatrix<Real>,
                 Ilu0Preconditioner> solver;
+            result = detail::run(solver, matrix, b, x, options);
+        } else if (preconditioner == PreconditionerKind::Amg) {
+            Eigen::BiCGSTAB<
+                Eigen::SparseMatrix<Real>,
+                AmgPreconditioner> solver;
             result = detail::run(solver, matrix, b, x, options);
         } else {
             Eigen::BiCGSTAB<
@@ -244,6 +257,12 @@ inline SolverResult solve_sparse(
             Eigen::GMRES<
                 Eigen::SparseMatrix<Real>,
                 Ilu0Preconditioner> solver;
+            solver.set_restart(50);
+            result = detail::run(solver, matrix, b, x, options);
+        } else if (preconditioner == PreconditionerKind::Amg) {
+            Eigen::GMRES<
+                Eigen::SparseMatrix<Real>,
+                AmgPreconditioner> solver;
             solver.set_restart(50);
             result = detail::run(solver, matrix, b, x, options);
         } else {
