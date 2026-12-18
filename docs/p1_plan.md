@@ -77,7 +77,7 @@
   - [ ] CG（SPD）。
   - [ ] BiCGSTAB（非对称）。
   - [x] GMRES(m)（一般非对称，作为后备）。
-  - [x] Gauss-Seidel/SOR（串行；红黑并行版本待补）。
+  - [x] Gauss-Seidel/SOR（串行与红黑扫描）。
   - [ ] 收敛准则：相对残差、绝对残差、最大迭代数。
 - [ ] `include/sph/linalg/preconditioner.hpp`
   - [x] Jacobi（Eigen `DiagonalPreconditioner`）。

@@ -101,6 +101,21 @@ void test_poisson_cg() {
         if (error > sor_error) sor_error = error;
     }
     check(sor_error < sph::Real(1e-4), "SOR matches the exact solution");
+
+    std::vector<sph::Real> rb_solution;
+    const sph::linalg::SolverResult rb = sph::linalg::red_black_sor_solve(
+        matrix, rhs, rb_solution, sph::Real(1.5), sor_options);
+    check(rb.converged, "red-black SOR converged");
+    check(sph::linalg::residual_norm(matrix, rb_solution, rhs) <
+              sph::Real(1e-6),
+          "red-black SOR residual is small");
+    sph::Real rb_error = sph::Real(0);
+    for (sph::Size i = 0; i < exact.size(); ++i) {
+        const sph::Real error = std::fabs(rb_solution[i] - exact[i]);
+        if (error > rb_error) rb_error = error;
+    }
+    check(rb_error < sph::Real(1e-4),
+          "red-black SOR matches the exact solution");
 }
 
 void test_nonsymmetric_bicgstab() {

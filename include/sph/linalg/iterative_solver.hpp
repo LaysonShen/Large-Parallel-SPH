@@ -288,6 +288,91 @@ inline SolverResult solve_sparse(
                         PreconditionerKind::Jacobi, options);
 }
 
+// Red-black SOR: requires the matrix graph to be bipartite (for example a
+// five-point Poisson stencil).  Red rows are updated from old black values,
+// then black rows see the new red values.
+inline SolverResult red_black_sor_solve(
+        const Eigen::SparseMatrix<Real>& matrix,
+        const std::vector<Real>& rhs,
+        std::vector<Real>& solution,
+        Real omega = Real(1.5),
+        const SolverOptions& options = SolverOptions()) {
+    detail::validate(matrix, rhs, options);
+    if (!(omega > Real(0) && omega < Real(2))) {
+        throw std::invalid_argument("SOR omega must be in (0, 2)");
+    }
+    const Eigen::Index n = matrix.rows();
+    std::vector<std::vector<Eigen::Index> > adjacency(
+        static_cast<Size>(n));
+    for (Eigen::Index k = 0; k < matrix.outerSize(); ++k) {
+        for (Eigen::SparseMatrix<Real>::InnerIterator it(matrix, k); it; ++it) {
+            if (it.row() == it.col()) continue;
+            adjacency[static_cast<Size>(it.row())].push_back(it.col());
+            adjacency[static_cast<Size>(it.col())].push_back(it.row());
+        }
+    }
+    std::vector<int> color(static_cast<Size>(n), -1);
+    for (Eigen::Index seed = 0; seed < n; ++seed) {
+        if (color[static_cast<Size>(seed)] >= 0) continue;
+        color[static_cast<Size>(seed)] = 0;
+        std::vector<Eigen::Index> queue(1, seed);
+        for (Size q = 0; q < queue.size(); ++q) {
+            const Eigen::Index node = queue[q];
+            for (Size a = 0; a < adjacency[static_cast<Size>(node)].size(); ++a) {
+                const Eigen::Index next = adjacency[static_cast<Size>(node)][a];
+                if (color[static_cast<Size>(next)] < 0) {
+                    color[static_cast<Size>(next)] =
+                        1 - color[static_cast<Size>(node)];
+                    queue.push_back(next);
+                } else if (color[static_cast<Size>(next)] ==
+                           color[static_cast<Size>(node)]) {
+                    throw std::invalid_argument(
+                        "red-black SOR requires a bipartite matrix graph");
+                }
+            }
+        }
+    }
+
+    const Eigen::Map<const Eigen::VectorXd> b(
+        rhs.data(), static_cast<Eigen::Index>(rhs.size()));
+    Eigen::VectorXd x = Eigen::VectorXd::Zero(n);
+    const Real rhs_norm = b.norm() > Real(0) ? b.norm() : Real(1);
+    const Eigen::SparseMatrix<Real, Eigen::RowMajor> rows(matrix);
+    SolverResult result;
+    for (int iteration = 1; iteration <= options.max_iterations;
+         ++iteration) {
+        for (int sweep_color = 0; sweep_color < 2; ++sweep_color) {
+            for (Eigen::Index i = 0; i < n; ++i) {
+                if (color[static_cast<Size>(i)] != sweep_color) continue;
+                Real diagonal = Real(0);
+                Real off_diagonal = Real(0);
+                for (Eigen::SparseMatrix<Real, Eigen::RowMajor>::InnerIterator
+                         it(rows, i);
+                     it; ++it) {
+                    if (it.col() == i) {
+                        diagonal = it.value();
+                    } else {
+                        off_diagonal += it.value() * x[it.col()];
+                    }
+                }
+                if (std::fabs(diagonal) < Real(1e-30)) {
+                    throw std::runtime_error(
+                        "red-black SOR encountered a zero diagonal");
+                }
+                x[i] = (Real(1) - omega) * x[i] +
+                       omega * (b[i] - off_diagonal) / diagonal;
+            }
+        }
+        result.iterations = iteration;
+        result.residual_norm = (matrix * x - b).norm() / rhs_norm;
+        if (result.residual_norm <= options.relative_tolerance) {
+            result.converged = true;
+            break;
+        }
+    }
+    solution.assign(x.data(), x.data() + n);
+    return result;
+}
 // Sequential Gauss-Seidel/SOR iteration for a general sparse matrix.
 inline SolverResult sor_solve(const Eigen::SparseMatrix<Real>& matrix,
                               const std::vector<Real>& rhs,
