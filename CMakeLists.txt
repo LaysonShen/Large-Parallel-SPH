@@ -19,6 +19,17 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
+# Workspace-local dependency installs (created by the install helper scripts).
+# These are intentionally untracked; if present, CMake finds them without the
+# caller having to pass CMAKE_PREFIX_PATH.
+set(SPH_DEPS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.deps"
+    CACHE PATH "Workspace-local dependency install root")
+foreach(_sph_dep kokkos cgns)
+    if(EXISTS "${SPH_DEPS_DIR}/${_sph_dep}/install")
+        list(APPEND CMAKE_PREFIX_PATH "${SPH_DEPS_DIR}/${_sph_dep}/install")
+    endif()
+endforeach()
+
 add_library(sph_core INTERFACE)
 add_library(sph::core ALIAS sph_core)
 

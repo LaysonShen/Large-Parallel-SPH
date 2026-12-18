@@ -229,10 +229,12 @@ cmake -S . -B build -DSPH_WITH_KOKKOS=ON
 cmake -S . -B build -DSPH_WITH_MPI=ON
 
 # CGNS 输出
-cmake -S . -B build -DSPH_WITH_CGNS=ON -DCGNS_ROOT=C:/path/to/cgns
+cmake -S . -B build -DSPH_WITH_CGNS=ON
 ```
 
-依赖不存在时，配置会给出提示并禁用对应功能，不会破坏串行构建。
+如果依赖安装在工作区的 `.deps/<name>/install`，CMake 会自动找到它们；也可以用 `-DCMAKE_PREFIX_PATH=...` 或 `-DCGNS_ROOT=...` 指定其他位置。依赖不存在时，配置会给出提示并禁用对应功能，不会破坏串行构建。
+
+当前工作区已安装并验证 Kokkos 3.7.02 与 CGNS 4.5.2。Open MPI 不支持原生 Windows/MSVC，Windows 上应使用 MS-MPI，或改在 WSL2/Linux 下使用 Open MPI。
 
 ### 运行
 

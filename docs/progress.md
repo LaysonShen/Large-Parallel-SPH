@@ -16,52 +16,66 @@
 - legacy ASCII VTK `.vtk`（原有）。
 - VTK XML PolyData `.vtp`。
 - Tecplot ASCII `.dat`。
-- CGNS `.cgns`：writer 与 `FindCGNS.cmake` 已加入，受 `SPH_HAS_CGNS` 保护；真实 CGNS 库尚未安装，未做真实链接/运行验证。
+- CGNS `.cgns`：writer 与 `FindCGNS.cmake` 已加入，受 `SPH_HAS_CGNS` 保护。
 
-`output_format = vtk | vtp | tecplot | cgns` 由 `examples/*.cfg` 选择。
+`output_format = vtk | vtp | tecplot | cgns` 由配置文件选择。
 
 ### MPI 通信层
 - `Comm` 抽象、`SerialComm`、受 `SPH_HAS_MPI` 保护的 `MpiComm`。
 - `MPI_Allreduce` 用于时间步的全局最大速度/加速度。
 - x 方向 slab 分解工具：归属 rank、区间边界、上下邻居、周期回绕。
 - `main` 中 RAII 管理 MPI 初始化/结束，顺序为 MPI → Kokkos。
-- 真实 MPI/OpenMPI 尚未安装；MPI 分支只用临时 `mpi.h` stub 做过编译验证。
+- Open MPI 未能在原生 Windows 上构建，见下文依赖说明。
 
-### Kokkos
-- `KokkosBackend` 适配器已存在：视图、`parallel_for`、`parallel_reduce`、原子操作。
-- CMake 会自动检测 Kokkos；找不到时退回 Serial。
-- 本机没有 Kokkos，Kokkos 路径尚未实际编译。
+### Kokkos（已安装并验证）
+- `KokkosBackend` 适配器：视图、`parallel_for`、`parallel_reduce`、原子操作。
+- 工作区本地安装：Kokkos **3.7.02**，Serial CPU 后端，C++14。
+- 安装路径：`.deps/kokkos/install`。
+- 主工程的 Kokkos Release 构建通过，`sph-sim info` 显示 `backend: kokkos`，测试与短算例运行通过。
+
+### CGNS（已安装并验证）
+- 工作区本地安装：CGNS **v4.5.2**（不依赖 HDF5）。
+- 安装路径：`.deps/cgns/install`。
+- 主工程以 `SPH_WITH_CGNS=ON` 成功编译、链接，并实际写出 `.cgns` 帧。
 
 ### 前处理与三维
 - 独立 `sph::preprocess` 模块：`BoxRegion`、`SphereRegion`、`CylinderRegion`、晶格生成、边界壳生成、`build_particles`。
-- `sim::make_dam_break` 现在只做配置解析和场景装配，几何/粒子生成在前处理模块。
-- 新增 3D 算例：`examples/dam_break_3d.cfg`。
-- 新增 3D 球体障碍物场景与算例：`examples/sphere_obstacle_3d.cfg`。
+- `sim::make_dam_break` 只做配置解析和场景装配，几何/粒子生成在前处理模块。
+- 三维溃坝：`examples/dam_break_3d.cfg`。
+- 三维球体障碍物：`examples/sphere_obstacle_3d.cfg`。
 
 ## 验证
 
-- MSVC 2022，C++14：Debug 构建通过。
-- clang-cl 19，C++14：Debug 构建通过。
+- MSVC 2022，C++14：Serial Debug/Release 通过。
+- clang-cl 19，C++14：Debug 通过。
+- Kokkos 3.7.02，MSVC 2022，C++14：Release 构建与运行通过。
+- Kokkos + CGNS 联合构建：通过；CGNS 输出实际生成。
 - 主测试：**902/902 checks passed**。
 - IO 自测：`sph-io-tests` 通过（VTP / Tecplot ASCII）。
-- 2D 与 3D 溃坝算例可运行并输出 VTK/VTP/Tecplot 帧。
+- 2D/3D 溃坝与 3D 球体障碍物算例可运行，无 NaN/Inf。
 
 未验证：
 
 - Visual Studio 2017 和 GCC 9 未在本机安装。
-- Kokkos 未安装。
-- OpenMPI 未安装；当前为 Windows 环境，实际部署 OpenMPI 更可能在 Linux 侧。
-- CGNS 未安装，CGNS writer 未与真实库链接。
+- Open MPI 未安装。
+- MPI 多进程运行尚未验证；当前只有通信层和 slab 基础设施。
 
-## 依赖阻塞
+## 依赖状态
 
-本环境无法访问 GitHub：配置的镜像 `gh.layson.us.ci` 连接失败，直接访问 `github.com` 也会被重置。因此无法把 Kokkos、CGNS、OpenMPI 下载到工作区。相关代码已按“有依赖则启用”的方式接入；安装依赖后即可继续验证。
+工作区本地依赖（`.deps/`，不提交到 git）：
+
+| 依赖 | 状态 | 路径 |
+|------|------|------|
+| Kokkos 3.7.02 | 已安装、已编译验证 | `.deps/kokkos/install` |
+| CGNS 4.5.2 | 已安装、已编译验证 | `.deps/cgns/install` |
+| Open MPI 6.1.0a1 | 源码已克隆，无法在原生 Windows 构建 | `.deps/openmpi/src` |
+
+Open MPI 的源码已在 `.deps/openmpi/src`，但该版本不支持原生 Windows/MSVC；它需要 POSIX/Autotools 环境。当前机器没有 Cygwin、WSL、Autoconf、Automake、Libtool、Flex 等工具。现实替代方案是 MS-MPI（Windows）或 WSL2/Linux 下的 Open MPI。
+
+CMake 会自动把 `.deps/kokkos/install` 和 `.deps/cgns/install` 加入搜索路径，因此不需要手动传 `CMAKE_PREFIX_PATH`。
 
 ## 下一步
 
-1. 在可联网或预装依赖的 Linux/GCC 9 环境验证 OpenMPI 构建。
-2. 在 Kokkos 环境编译并测试 Kokkos 后端。
-3. 用真实 CGNS/HDF5 验证 CGNS 输出。
-4. 完成 MPI 粒子 ghost 交换、迁移和负载平衡。
-5. 三维流动：任意几何导入、入口/出口边界、湍流/多相模型与三维验证算例。
-
+1. 在 Linux/WSL 或 MS-MPI 环境验证真实 MPI 构建与多进程运行。
+2. 完成 MPI 粒子 ghost 交换、迁移和负载平衡。
+3. 三维流动：任意几何导入、入口/出口边界、湍流/多相模型与更多三维验证算例。

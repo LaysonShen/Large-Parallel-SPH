@@ -4,3 +4,4 @@ out_*/
 .vs/
 *.vtk
 *.log
+.deps/
