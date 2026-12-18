@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "sph/core/types.hpp"
+#include "sph/linalg/preconditioner.hpp"
 #include "sph/linalg/sparse_matrix.hpp"
 
 #if defined(SPH_HAS_EIGEN)
@@ -23,6 +24,7 @@ enum class SolverKind {
 enum class PreconditionerKind {
     Jacobi,
     Ssor,
+    IluZero,
     Ilu
 };
 
@@ -214,6 +216,11 @@ inline SolverResult solve_sparse(
                 Eigen::SparseMatrix<Real>,
                 SsorSmoother> solver;
             result = detail::run(solver, matrix, b, x, options);
+        } else if (preconditioner == PreconditionerKind::IluZero) {
+            Eigen::BiCGSTAB<
+                Eigen::SparseMatrix<Real>,
+                Ilu0Preconditioner> solver;
+            result = detail::run(solver, matrix, b, x, options);
         } else {
             Eigen::BiCGSTAB<
                 Eigen::SparseMatrix<Real>,
@@ -231,6 +238,12 @@ inline SolverResult solve_sparse(
             Eigen::GMRES<
                 Eigen::SparseMatrix<Real>,
                 SsorSmoother> solver;
+            solver.set_restart(50);
+            result = detail::run(solver, matrix, b, x, options);
+        } else if (preconditioner == PreconditionerKind::IluZero) {
+            Eigen::GMRES<
+                Eigen::SparseMatrix<Real>,
+                Ilu0Preconditioner> solver;
             solver.set_restart(50);
             result = detail::run(solver, matrix, b, x, options);
         } else {

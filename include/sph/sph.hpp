@@ -22,6 +22,7 @@
 #include "sph/io/cgns_writer.hpp"
 #include "sph/io/checkpoint.hpp"
 #include "sph/linalg/iterative_solver.hpp"
+#include "sph/linalg/preconditioner.hpp"
 #include "sph/linalg/sparse_matrix.hpp"
 #include "sph/io/config.hpp"
 #include "sph/io/output_format.hpp"

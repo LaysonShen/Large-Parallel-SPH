@@ -152,6 +152,33 @@ void test_nonsymmetric_bicgstab() {
     check(sph::linalg::residual_norm(matrix, ssor_solution, rhs) <
               sph::Real(1e-8),
           "SSOR-preconditioned BiCGSTAB residual is small");
+
+    std::vector<sph::Real> ilu0_solution;
+    const sph::linalg::SolverResult ilu0 = sph::linalg::solve_sparse(
+        matrix, rhs, ilu0_solution, sph::linalg::SolverKind::BiCGSTAB,
+        sph::linalg::PreconditionerKind::IluZero, options);
+    check(ilu0.converged, "ILU(0)-preconditioned BiCGSTAB converged");
+    check(sph::linalg::residual_norm(matrix, ilu0_solution, rhs) <
+              sph::Real(1e-8),
+          "ILU(0)-preconditioned BiCGSTAB residual is small");
+}
+
+void test_ilu0_rejects_missing_diagonal() {
+    sph::linalg::SparseMatrixBuilder builder(2, 2);
+    builder.add(0, 1, sph::Real(1));
+    builder.add(1, 0, sph::Real(1));
+    const Eigen::SparseMatrix<sph::Real> matrix = builder.compressed();
+    const std::vector<sph::Real> rhs(2, sph::Real(1));
+    std::vector<sph::Real> solution;
+    bool threw = false;
+    try {
+        sph::linalg::solve_sparse(
+            matrix, rhs, solution, sph::linalg::SolverKind::BiCGSTAB,
+            sph::linalg::PreconditionerKind::IluZero);
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    check(threw, "ILU(0) rejects a matrix without a diagonal");
 }
 
 void test_ssor_smoother() {
@@ -231,6 +258,7 @@ int main() {
     test_nonsymmetric_bicgstab();
     test_builder_and_validation();
     test_ssor_smoother();
+    test_ilu0_rejects_missing_diagonal();
     test_zero_rhs();
 
     if (failures != 0) {
