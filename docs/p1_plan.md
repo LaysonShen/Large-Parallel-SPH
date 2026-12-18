@@ -33,17 +33,17 @@
   - [ ] DG 与 SPH 后端耦合（二维 DG 限制器和粒子/DG 数据传递已完成）。
 - [x] `include/sph/math/kernel.hpp` 扩展
   - [x] Wendland C2/C4/C6（模板选择，归一化数值积分）。
-  - [ ] 支持不同维度的归一化和导数。
+  - [x] 支持不同维度的归一化和导数。
   - [x] 核支撑半径与 `h` 的显式约定（2h/3h/4h 表格与测试）。
 - [ ] 时间积分
-  - [ ] symplectic Euler（现有）。
+  - [x] symplectic Euler（现有）。
   - [x] Verlet / leapfrog。
   - [x] RK2 / RK4（用于验证和矩阵求解对比）。
   - [x] 自适应 CFL，包含粘性和 SA/DDES 时间尺度。
 - [ ] 边界离散
   - [ ] 动态边界粒子（现有）与 ghost-fluid 边界对比。
   - [x] 无滑移壁面、自由滑移壁面。
-  - [ ] 入口/出口/远场边界。
+  - [x] 入口/出口/远场边界。
 - [ ] 离散验证
   - [x] 常数场、线性场重现（梯度、散度和 CSPM 修正）。
   - [x] 静水压力平衡。
@@ -74,11 +74,11 @@
   - [ ] host/device 双路径，使用 `Backend::View`。
   - [ ] 行、列、值三元组组装。
 - [ ] `include/sph/linalg/iterative_solver.hpp`
-  - [ ] CG（SPD）。
-  - [ ] BiCGSTAB（非对称）。
+  - [x] CG（SPD）。
+  - [x] BiCGSTAB（非对称）。
   - [x] GMRES(m)（一般非对称，作为后备）。
   - [x] Gauss-Seidel/SOR（串行与红黑扫描）。
-  - [ ] 收敛准则：相对残差、绝对残差、最大迭代数。
+  - [x] 收敛准则：相对残差、绝对残差、最大迭代数。
 - [ ] `include/sph/linalg/preconditioner.hpp`
   - [x] Jacobi（Eigen `DiagonalPreconditioner`）。
   - [x] SSOR（平滑器，并作为 BiCGSTAB/GMRES 预条件器）。

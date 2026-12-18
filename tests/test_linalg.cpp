@@ -116,6 +116,20 @@ void test_poisson_cg() {
     }
     check(rb_error < sph::Real(1e-4),
           "red-black SOR matches the exact solution");
+
+    sph::linalg::SolverOptions absolute_options;
+    absolute_options.relative_tolerance = sph::Real(0);
+    absolute_options.absolute_tolerance = sph::Real(1e-6);
+    absolute_options.max_iterations = 5000;
+    std::vector<sph::Real> absolute_solution;
+    const sph::linalg::SolverResult absolute_result =
+        sph::linalg::sor_solve(matrix, rhs, absolute_solution,
+                              sph::Real(1.5), absolute_options);
+    check(absolute_result.converged,
+          "SOR honors the absolute residual criterion");
+    check(sph::linalg::residual_norm(matrix, absolute_solution, rhs) <=
+              sph::Real(1e-6),
+          "SOR stops at the requested absolute residual");
 }
 
 void test_nonsymmetric_bicgstab() {

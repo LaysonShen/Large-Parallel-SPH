@@ -31,10 +31,12 @@ enum class PreconditionerKind {
 
 struct SolverOptions {
     Real relative_tolerance;
+    Real absolute_tolerance;
     int max_iterations;
 
     SolverOptions()
-        : relative_tolerance(Real(1e-10)), max_iterations(1000) {}
+        : relative_tolerance(Real(1e-10)), absolute_tolerance(Real(0)),
+          max_iterations(1000) {}
 };
 
 struct SolverResult {
@@ -59,8 +61,9 @@ inline void validate(const Eigen::SparseMatrix<Real>& matrix,
         throw std::invalid_argument(
             "right-hand side size does not match the matrix");
     }
-    if (!(options.relative_tolerance >= Real(0))) {
-        throw std::invalid_argument("solver tolerance must be non-negative");
+    if (!(options.relative_tolerance >= Real(0)) ||
+        !(options.absolute_tolerance >= Real(0))) {
+        throw std::invalid_argument("solver tolerances must be non-negative");
     }
     if (options.max_iterations <= 0) {
         throw std::invalid_argument("solver max_iterations must be positive");
@@ -81,7 +84,12 @@ SolverResult run(Solver& solver, const Eigen::SparseMatrix<Real>& matrix,
     SolverResult result;
     result.iterations = static_cast<int>(solver.iterations());
     result.residual_norm = solver.error();
-    result.converged = solver.info() == Eigen::Success;
+    const Real absolute_residual = (matrix * solution - rhs).norm();
+    result.converged = solver.info() == Eigen::Success &&
+                       (result.residual_norm <=
+                            options.relative_tolerance ||
+                        absolute_residual <=
+                            options.absolute_tolerance);
     return result;
 }
 
@@ -364,8 +372,10 @@ inline SolverResult red_black_sor_solve(
             }
         }
         result.iterations = iteration;
-        result.residual_norm = (matrix * x - b).norm() / rhs_norm;
-        if (result.residual_norm <= options.relative_tolerance) {
+        const Real absolute_residual = (matrix * x - b).norm();
+        result.residual_norm = absolute_residual / rhs_norm;
+        if (result.residual_norm <= options.relative_tolerance ||
+            absolute_residual <= options.absolute_tolerance) {
             result.converged = true;
             break;
         }
@@ -412,8 +422,10 @@ inline SolverResult sor_solve(const Eigen::SparseMatrix<Real>& matrix,
                    omega * (b[i] - off_diagonal) / diagonal;
         }
         result.iterations = iteration;
-        result.residual_norm = (matrix * x - b).norm() / rhs_norm;
-        if (result.residual_norm <= options.relative_tolerance) {
+        const Real absolute_residual = (matrix * x - b).norm();
+        result.residual_norm = absolute_residual / rhs_norm;
+        if (result.residual_norm <= options.relative_tolerance ||
+            absolute_residual <= options.absolute_tolerance) {
             result.converged = true;
             break;
         }
