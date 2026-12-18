@@ -731,6 +731,50 @@ void test_euler2d_directional_split() {
     check(strang_matches,
           "Strang splitting reduces to two half steps on y-uniform data");
 }
+void test_euler2d_two_dimensional_blast() {
+    using namespace sph::math;
+    const int n = 48;
+    const Real gamma = Real(1.4);
+    Euler2dSolver grid(n, n, Real(1), Real(1), gamma, EulerFlux::Hllc,
+                       EulerBoundary::Periodic, Splitting::Strang);
+    for (int j = 0; j < n; ++j) {
+        for (int i = 0; i < n; ++i) {
+            const Real x = (static_cast<Real>(i) + Real(0.5)) * grid.dx();
+            const Real y = (static_cast<Real>(j) + Real(0.5)) * grid.dy();
+            const Real radius = std::sqrt((x - Real(0.5)) * (x - Real(0.5)) +
+                                          (y - Real(0.5)) * (y - Real(0.5)));
+            PrimitiveState2D state;
+            state.density = radius < Real(0.15) ? Real(1) : Real(0.125);
+            state.velocity_x = Real(0);
+            state.velocity_y = Real(0);
+            state.pressure = radius < Real(0.15) ? Real(10) : Real(0.1);
+            grid.set_primitive(i, j, state);
+        }
+    }
+    for (int step = 0; step < 50; ++step) grid.step(Real(2e-4), true);
+
+    bool positive = true;
+    bool mirror_symmetric = true;
+    for (int j = 0; j < n; ++j) {
+        for (int i = 0; i < n; ++i) {
+            const PrimitiveState2D state = grid.primitive(i, j);
+            const PrimitiveState2D mirror = grid.primitive(n - 1 - i, j);
+            positive = positive && std::isfinite(state.density) &&
+                       std::isfinite(state.velocity_x) &&
+                       std::isfinite(state.velocity_y) &&
+                       std::isfinite(state.pressure) &&
+                       state.density > Real(0) && state.pressure > Real(0);
+            mirror_symmetric =
+                mirror_symmetric &&
+                std::fabs(state.density - mirror.density) < Real(1e-10) &&
+                std::fabs(state.pressure - mirror.pressure) < Real(1e-10) &&
+                std::fabs(state.velocity_x + mirror.velocity_x) < Real(1e-10) &&
+                std::fabs(state.velocity_y - mirror.velocity_y) < Real(1e-10);
+        }
+    }
+    check(positive, "2D blast keeps finite positive states");
+    check(mirror_symmetric, "2D blast preserves x-mirror symmetry");
+}
 void test_density_diffusion() {
     const Real h = Real(0.1);
     const sph::math::CubicSpline kernel(h, 1);
@@ -1602,6 +1646,7 @@ int main() {
     test_density_diffusion();
     test_euler1d_weno_hllc();
     test_euler2d_directional_split();
+    test_euler2d_two_dimensional_blast();
     test_boundary_force();
     test_implicit_viscosity();
     test_turbulence_transport();
