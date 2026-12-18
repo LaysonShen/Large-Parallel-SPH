@@ -14,7 +14,7 @@ namespace math {
 
 enum class EulerFlux { Hllc, Hll, Rusanov, Roe };
 enum class EulerBoundary { Periodic, Transmissive };
-enum class EulerReconstruction { FirstOrder, Muscl, Weno5 };
+enum class EulerReconstruction { FirstOrder, Muscl, Weno5, WenoZ };
 
 // One-dimensional finite-volume Euler solver with WENO5 reconstruction and
 // HLLC interface fluxes.  Periodic boundaries; the first-order path is kept
@@ -153,9 +153,19 @@ private:
             pressure[m] = p.pressure;
         }
         PrimitiveState result;
-        result.density = left_biased ? weno5_left(rho) : weno5_right(rho);
-        result.velocity = left_biased ? weno5_left(velocity) : weno5_right(velocity);
-        result.pressure = left_biased ? weno5_left(pressure) : weno5_right(pressure);
+        if (reconstruction_ == EulerReconstruction::WenoZ) {
+            result.density = left_biased ? weno5_z_left(rho) : weno5_z_right(rho);
+            result.velocity =
+                left_biased ? weno5_z_left(velocity) : weno5_z_right(velocity);
+            result.pressure =
+                left_biased ? weno5_z_left(pressure) : weno5_z_right(pressure);
+        } else {
+            result.density = left_biased ? weno5_left(rho) : weno5_right(rho);
+            result.velocity =
+                left_biased ? weno5_left(velocity) : weno5_right(velocity);
+            result.pressure =
+                left_biased ? weno5_left(pressure) : weno5_right(pressure);
+        }
         if (result.density < Real(1e-12)) result.density = Real(1e-12);
         if (result.pressure < Real(1e-12)) result.pressure = Real(1e-12);
         return result;

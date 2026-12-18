@@ -658,6 +658,22 @@ void test_euler1d_weno_hllc() {
     check(muscl_positive, "all MUSCL limiters keep Euler states positive");
     check(minmod_jump > maximum_jump(first_100),
           "MUSCL sharpens Sod discontinuities versus first order");
+
+    Euler1dSolver weno_z(cells, length, gamma, EulerFlux::Hllc,
+                         EulerBoundary::Transmissive,
+                         EulerReconstruction::WenoZ);
+    initialize(weno_z);
+    for (int step = 0; step < 100; ++step) weno_z.step(dt, true);
+    bool weno_z_positive = true;
+    for (int i = 0; i < cells; ++i) {
+        const PrimitiveState state = weno_z.primitive(i);
+        weno_z_positive = weno_z_positive && std::isfinite(state.density) &&
+                          std::isfinite(state.pressure) &&
+                          state.density > Real(0) && state.pressure > Real(0);
+    }
+    check(weno_z_positive, "WENO-Z keeps Euler states positive");
+    check(maximum_jump(weno_z) > maximum_jump(first_100),
+          "WENO-Z sharpens Sod discontinuities versus first order");
     Euler1dSolver open_tube(cells, length, gamma, EulerFlux::Hllc,
                             EulerBoundary::Transmissive);
     initialize(open_tube);
