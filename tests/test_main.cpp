@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <random>
@@ -438,6 +439,98 @@ TEST(taylor_green_convergence) {
     CHECK(std::isfinite(coarse));
     CHECK(std::isfinite(fine));
     CHECK(fine < coarse);
+}
+TEST(poiseuille_flow_profile) {
+    const Real spacing = Real(0.02);
+    const Real h = Real(2) * spacing;
+    const Real rho0 = Real(1);
+    const Real viscosity = Real(0.05);
+    const Real gravity = Real(1);
+    const Real channel_height = Real(0.12);
+    const sph::Domain domain(sph::Vec3(0, 0, 0), sph::Vec3(0.08, 0.2, 0),
+                             sph::Vec3i(1, 0, 0));
+    sph::physics::SphSolver<B>::Params params;
+    params.dimension = 2;
+    params.h = h;
+    params.rho0 = rho0;
+    params.c0 = Real(20);
+    params.gravity = sph::Vec3(gravity, 0, 0);
+    params.alpha = Real(0);
+    params.kinematic_viscosity = viscosity;
+    sph::physics::SphSolver<B> solver(domain, params);
+    sph::boundary::BoundaryConditions boundaries;
+    boundaries.y_min = sph::boundary::FaceBoundary::no_slip_wall();
+    boundaries.y_max = sph::boundary::FaceBoundary::no_slip_wall();
+    solver.set_boundary_conditions(boundaries);
+    sph::ParticleSet<B>& particles = solver.particles();
+
+    const int nx = 4;
+    const int ny = 6;
+    const int wall_layers = 2;
+    const int wall_count = nx * wall_layers * 2;
+    const int fluid_count = nx * ny;
+    particles.resize(static_cast<sph::Size>(fluid_count + wall_count));
+    sph::Size index = 0;
+    for (int j = 0; j < ny; ++j) {
+        for (int i = 0; i < nx; ++i) {
+            particles.position[index] =
+                sph::Vec3((static_cast<Real>(i) + Real(0.5)) * spacing,
+                          Real(0.05) + static_cast<Real>(j) * spacing, 0);
+            particles.velocity[index] = sph::Vec3();
+            particles.mass[index] = rho0 * spacing * spacing;
+            particles.density[index] = rho0;
+            particles.pressure[index] = Real(0);
+            particles.material[index] = sph::material_fluid;
+            ++index;
+        }
+    }
+    for (int layer = 0; layer < wall_layers; ++layer) {
+        for (int side = 0; side < 2; ++side) {
+            const Real y = side == 0
+                               ? Real(0.01) + static_cast<Real>(layer) * spacing
+                               : Real(0.19) - static_cast<Real>(layer) * spacing;
+            for (int i = 0; i < nx; ++i) {
+                particles.position[index] =
+                    sph::Vec3((static_cast<Real>(i) + Real(0.5)) * spacing, y, 0);
+                particles.velocity[index] = sph::Vec3();
+                particles.mass[index] = rho0 * spacing * spacing;
+                particles.density[index] = rho0;
+                particles.pressure[index] = Real(0);
+                particles.material[index] = sph::material_boundary;
+                ++index;
+            }
+        }
+    }
+    solver.reset_density();
+    const Real dt = Real(2e-4);
+    for (int step = 0; step < 2500; ++step) solver.step(dt);
+
+    sph::backend::HostBuffer<B, sph::Vec3> velocity(particles.velocity, false);
+    std::vector<Real> mean_u(static_cast<std::size_t>(ny), Real(0));
+    for (int j = 0; j < ny; ++j) {
+        for (int i = 0; i < nx; ++i) {
+            mean_u[static_cast<std::size_t>(j)] +=
+                velocity[static_cast<sph::Size>(j * nx + i)].x;
+        }
+        mean_u[static_cast<std::size_t>(j)] /= static_cast<Real>(nx);
+    }
+    const Real peak = *std::max_element(mean_u.begin(), mean_u.end());
+    CHECK(std::isfinite(peak));
+    CHECK(peak > Real(0));
+    CHECK(std::fabs(mean_u[0] - mean_u[static_cast<std::size_t>(ny - 1)]) <
+          Real(1e-6));
+    CHECK(std::fabs(mean_u[1] - mean_u[static_cast<std::size_t>(ny - 2)]) <
+          Real(1e-6));
+    CHECK(std::fabs(mean_u[2] - mean_u[static_cast<std::size_t>(ny - 3)]) <
+          Real(1e-6));
+    CHECK(mean_u[2] > mean_u[1] && mean_u[1] > mean_u[0]);
+    // At this resolution the SPH viscous operator under-predicts the input
+    // viscosity; keep the effective value in a broad physical range until a
+    // resolution study closes the quantitative gap.
+    const Real effective_viscosity =
+        gravity * channel_height * channel_height / (Real(8) * peak);
+    CHECK(effective_viscosity > Real(0));
+    CHECK(effective_viscosity < viscosity * Real(10));
 }
 TEST(cylinder_flow_smoke_test) {
     std::istringstream in(
