@@ -68,5 +68,33 @@ inline std::vector<Real> interpolate_particles(
     return result;
 }
 
+// Owns a DG field and exposes the deposit -> advance -> interpolate pipeline
+// used to exchange data with the particle backend.
+class DgSphCoupler {
+public:
+    DgSphCoupler(int nx, int ny, Real dx, Real dy, const Vec3& velocity,
+                 int order = 1)
+        : field_(nx, ny, dx, dy, velocity, order) {}
+
+    void deposit(const std::vector<Vec3>& positions,
+                 const std::vector<Real>& values) {
+        deposit_particles(field_, positions, values);
+    }
+
+    void advance(Real dt) { field_.step(dt); }
+
+    void limit(FluxLimiter limiter) { field_.limit(limiter); }
+
+    std::vector<Real> interpolate(const std::vector<Vec3>& positions) const {
+        return interpolate_particles(field_, positions);
+    }
+
+    Dg2DAdvection& field() { return field_; }
+    const Dg2DAdvection& field() const { return field_; }
+
+private:
+    Dg2DAdvection field_;
+};
+
 } // namespace math
 } // namespace sph

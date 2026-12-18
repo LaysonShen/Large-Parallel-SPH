@@ -393,6 +393,30 @@ void test_dg_sph_coupling() {
         threw = true;
     }
     check(threw, "particle/DG transfer checks matching sizes");
+
+    DgSphCoupler coupler(4, 4, Real(0.25), Real(0.25), sph::Vec3(1, 0, 0), 1);
+    std::vector<Vec3> centers;
+    std::vector<Real> constant;
+    for (int j = 0; j < coupler.field().ny(); ++j) {
+        for (int i = 0; i < coupler.field().nx(); ++i) {
+            centers.push_back(Vec3((static_cast<Real>(i) + Real(0.5)) *
+                                       coupler.field().dx(),
+                                   (static_cast<Real>(j) + Real(0.5)) *
+                                       coupler.field().dy(),
+                                   0));
+            constant.push_back(Real(2));
+        }
+    }
+    coupler.deposit(centers, constant);
+    coupler.advance(Real(0.01));
+    const std::vector<Real> advanced = coupler.interpolate(centers);
+    Real constant_error = Real(0);
+    for (sph::Size i = 0; i < advanced.size(); ++i) {
+        constant_error = std::max(constant_error,
+                                  std::fabs(advanced[i] - Real(2)));
+    }
+    check(constant_error < Real(1e-12),
+          "DG/SPH coupling preserves a constant advected field");
 }
 void test_dg2d_limiter() {
     using namespace sph::math;
