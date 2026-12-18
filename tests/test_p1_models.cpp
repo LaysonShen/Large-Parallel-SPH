@@ -649,6 +649,8 @@ void test_spatial_operators() {
     const CubicSpline kernel(h, 3);
     const sph::Vec3 slope(1, 2, 3);
     sph::Vec3 gradient;
+    Real divergence = Real(0);
+    sph::Mat3 moment;
     for (int k = -8; k <= 8; ++k) {
         for (int j = -8; j <= 8; ++j) {
             for (int i = -8; i <= 8; ++i) {
@@ -658,8 +660,14 @@ void test_spatial_operators() {
                 const sph::Vec3 r = -p;
                 const Real rn = norm(r);
                 if (rn <= Real(1e-15) || rn >= kernel.support_radius()) continue;
+                const sph::Vec3 grad = kernel.gradient(r);
                 gradient += gradient_difference(
-                    Real(0), dot(slope, p), volume, kernel.gradient(r));
+                    Real(0), dot(slope, p), volume, grad);
+                const sph::Vec3 velocity_i(
+                    slope.x * p.x, slope.y * p.y, slope.z * p.z);
+                divergence += divergence_difference(
+                    velocity_i, sph::Vec3(), volume, grad);
+                moment += sph::Mat3::outer(p, grad) * volume;
             }
         }
     }
@@ -669,6 +677,12 @@ void test_spatial_operators() {
           "SPH gradient reproduces a linear field in y");
     check(std::fabs(gradient.z - slope.z) < Real(0.05),
           "SPH gradient reproduces a linear field in z");
+    check(std::fabs(divergence + (slope.x + slope.y + slope.z)) <
+              Real(0.05),
+          "SPH divergence reproduces a linear vector field");
+    const sph::Vec3 corrected = cspm_correction(moment) * gradient;
+    check(norm(corrected - slope) < Real(1e-10),
+          "CSPM correction recovers the linear gradient");
 
     const sph::Vec3 r(Real(0.1), Real(0), Real(0));
     const sph::Vec3 grad = kernel.gradient(r);
