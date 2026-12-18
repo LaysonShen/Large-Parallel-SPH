@@ -690,6 +690,46 @@ void test_euler2d_directional_split() {
           "2D directional splitting matches the 1D solver on y-uniform data");
     check(transverse_stays_zero,
           "2D directional splitting keeps transverse velocity zero");
+
+    Euler2dSolver strang(nx, ny, Real(1), Real(0.16), gamma, EulerFlux::Hllc,
+                         EulerBoundary::Transmissive, Splitting::Strang);
+    Euler1dSolver reference_strang(nx, Real(1), gamma, EulerFlux::Hllc,
+                                   EulerBoundary::Transmissive);
+    for (int i = 0; i < nx; ++i) {
+        const Real x = (static_cast<Real>(i) + Real(0.5)) * strang.dx();
+        PrimitiveState2D state2d;
+        PrimitiveState state1d;
+        if (x < Real(0.5)) {
+            state2d.density = state1d.density = Real(1);
+            state2d.velocity_x = state1d.velocity = Real(0);
+            state2d.velocity_y = Real(0);
+            state2d.pressure = state1d.pressure = Real(1);
+        } else {
+            state2d.density = state1d.density = Real(0.125);
+            state2d.velocity_x = state1d.velocity = Real(0);
+            state2d.velocity_y = Real(0);
+            state2d.pressure = state1d.pressure = Real(0.1);
+        }
+        for (int j = 0; j < ny; ++j) strang.set_primitive(i, j, state2d);
+        reference_strang.set_primitive(i, state1d);
+    }
+    for (int step = 0; step < 100; ++step) {
+        strang.step(dt, true);
+        reference_strang.step(Real(0.5) * dt, true);
+        reference_strang.step(Real(0.5) * dt, true);
+    }
+    bool strang_matches = true;
+    for (int i = 0; i < nx; ++i) {
+        const PrimitiveState2D two = strang.primitive(i, ny / 2);
+        const PrimitiveState one = reference_strang.primitive(i);
+        strang_matches =
+            strang_matches &&
+            std::fabs(two.density - one.density) < Real(1e-12) &&
+            std::fabs(two.velocity_x - one.velocity) < Real(1e-12) &&
+            std::fabs(two.pressure - one.pressure) < Real(1e-12);
+    }
+    check(strang_matches,
+          "Strang splitting reduces to two half steps on y-uniform data");
 }
 void test_density_diffusion() {
     const Real h = Real(0.1);

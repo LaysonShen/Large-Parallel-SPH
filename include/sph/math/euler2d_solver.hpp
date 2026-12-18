@@ -9,6 +9,8 @@
 namespace sph {
 namespace math {
 
+enum class Splitting { Lie, Strang };
+
 struct PrimitiveState2D {
     Real density;
     Real velocity_x;
@@ -23,9 +25,10 @@ class Euler2dSolver {
 public:
     Euler2dSolver(int nx, int ny, Real length_x, Real length_y,
                   Real gamma = Real(1.4), EulerFlux flux = EulerFlux::Hllc,
-                  EulerBoundary boundary = EulerBoundary::Transmissive)
+                  EulerBoundary boundary = EulerBoundary::Transmissive,
+                  Splitting splitting = Splitting::Lie)
         : nx_(nx), ny_(ny), lx_(length_x), ly_(length_y), gamma_(gamma),
-          flux_(flux), boundary_(boundary),
+          flux_(flux), boundary_(boundary), splitting_(splitting),
           cells_(static_cast<std::size_t>(nx * ny)) {
         if (nx < 8 || ny < 8)
             throw std::invalid_argument("Euler2dSolver needs at least 8 cells per axis");
@@ -39,6 +42,8 @@ public:
     int ny() const { return ny_; }
     Real dx() const { return lx_ / static_cast<Real>(nx_); }
     Real dy() const { return ly_ / static_cast<Real>(ny_); }
+    Splitting splitting() const { return splitting_; }
+    void set_splitting(Splitting value) { splitting_ = value; }
 
     PrimitiveState2D primitive(int i, int j) const {
         return cells_[index(i, j)];
@@ -51,8 +56,14 @@ public:
     void step(Real dt, bool high_order = true) {
         if (!(dt > Real(0)))
             throw std::invalid_argument("Euler2dSolver dt must be positive");
-        sweep_x(dt, high_order);
-        sweep_y(dt, high_order);
+        if (splitting_ == Splitting::Strang) {
+            sweep_x(Real(0.5) * dt, high_order);
+            sweep_y(dt, high_order);
+            sweep_x(Real(0.5) * dt, high_order);
+        } else {
+            sweep_x(dt, high_order);
+            sweep_y(dt, high_order);
+        }
     }
 
 private:
@@ -112,6 +123,7 @@ private:
     Real gamma_;
     EulerFlux flux_;
     EulerBoundary boundary_;
+    Splitting splitting_;
     std::vector<PrimitiveState2D> cells_;
 };
 
