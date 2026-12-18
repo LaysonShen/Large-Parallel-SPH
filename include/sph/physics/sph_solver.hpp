@@ -237,6 +237,7 @@ private:
         const Vec3View pos = particles_.position;
         const RealView mass = particles_.mass;
         const RealView density = particles_.density;
+        const IndexView material = particles_.material;
         const neighbor::CellList<Backend> cells = cells_;
         const Domain domain = domain_;
         const Real h = params_.h;
@@ -249,6 +250,10 @@ private:
 
             cells.for_neighbors(i, pi, [&](Index j) {
                 const Size jj = Size(j);
+                if (material(i) == material_boundary &&
+                    material(jj) == material_boundary) {
+                    return;
+                }
                 const Vec3 r = domain.minimum_image(pi - pos(jj));
                 const Real rn = norm(r);
                 if (rn < kernel.support_radius()) {
