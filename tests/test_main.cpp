@@ -532,6 +532,43 @@ TEST(poiseuille_flow_profile) {
     CHECK(effective_viscosity > Real(0));
     CHECK(effective_viscosity < viscosity * Real(10));
 }
+TEST(naca0012_flow_scene_builds) {
+    std::istringstream in(
+        "scene = naca0012_flow\n"
+        "dimension = 2\n"
+        "spacing = 0.05\n"
+        "h = 0.1\n"
+        "rho0 = 1000\n"
+        "domain_min = -0.2 -0.4 0\n"
+        "domain_max = 1.2 0.4 0\n"
+        "chord = 0.4\n"
+        "angle_of_attack = 5\n"
+        "airfoil_leading_edge = 0.2 0 0\n"
+        "boundary_layers = 1\n"
+        "inflow_velocity = 1 0 0\n");
+    const sph::io::Config cfg = sph::io::Config::parse(in);
+    auto scene = sph::sim::make_scene<B>(cfg);
+    CHECK(scene.particles.size() > 0);
+    sph::backend::HostBuffer<B, sph::Index> material(
+        scene.particles.material, false);
+    int fluid = 0;
+    int boundary = 0;
+    for (sph::Size i = 0; i < scene.particles.local_count; ++i) {
+        if (material[i] == sph::material_fluid) ++fluid;
+        if (material[i] == sph::material_boundary) ++boundary;
+    }
+    CHECK(fluid > 0);
+    CHECK(boundary > 0);
+    const Real angle = Real(5) * Real(3.14159265358979323846) / Real(180);
+    sph::backend::HostBuffer<B, sph::Vec3> position(
+        scene.particles.position, false);
+    for (sph::Size i = 0; i < scene.particles.local_count; ++i) {
+        if (material[i] != sph::material_fluid) continue;
+        CHECK(!sph::sim::detail::inside_naca0012(
+            position[i], sph::Vec3(Real(0.2), Real(0), Real(0)),
+            Real(0.4), angle, Real(0)));
+    }
+}
 TEST(cylinder_flow_smoke_test) {
     std::istringstream in(
         "scene = cylinder_flow\n"

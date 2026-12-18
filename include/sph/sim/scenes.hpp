@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -13,6 +14,8 @@
 #include "sph/physics/sph_solver.hpp"
 #include "sph/preprocess/geometry.hpp"
 #include "sph/preprocess/lattice.hpp"
+#include "sph/preprocess/naca0012.hpp"
+#include "sph/preprocess/polyline.hpp"
 #include "sph/preprocess/scene_builder.hpp"
 
 namespace sph {
@@ -44,6 +47,22 @@ void configure_params(Scene<Backend>& scene, const io::Config& cfg,
     params.restitution = cfg.real("restitution", Real(0.3));
     params.cfl = cfg.real("cfl", Real(0.25));
     params.gravity = cfg.vec3("gravity", Vec3(Real(0), Real(-9.81), Real(0)));
+}
+
+inline Vec3 rotate_z(const Vec3& p, Real angle) {
+    const Real c = std::cos(angle);
+    const Real s = std::sin(angle);
+    return Vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z);
+}
+
+inline bool inside_naca0012(const Vec3& p, const Vec3& leading_edge,
+                            Real chord, Real angle, Real margin) {
+    const Vec3 local = rotate_z(p - leading_edge, -angle);
+    if (local.x < -margin || local.x > chord + margin) return false;
+    const Real clamped = std::max(Real(0), std::min(chord, local.x));
+    const Real thickness =
+        preprocess::naca4_thickness(clamped / chord, Real(0.12)) * chord;
+    return std::fabs(local.y) < thickness + margin;
 }
 
 } // namespace detail
@@ -293,12 +312,99 @@ Scene<Backend> make_cylinder_flow(const io::Config& cfg) {
     detail::configure_params(scene, cfg, 2, h, rho0);
     return scene;
 }
+// 2D flow past a NACA0012 airfoil.  The profile is a dynamic-boundary shell
+// inside a rectangular far field, with uniform inflow initialization.
+template <class Backend>
+Scene<Backend> make_naca0012_flow(const io::Config& cfg) {
+    const int dimension = cfg.integer("dimension", 2);
+    if (dimension != 2) {
+        throw std::runtime_error("naca0012_flow scene requires dimension = 2");
+    }
+    const Real spacing = cfg.real("spacing", Real(0.02));
+    const Real h = cfg.real("h", Real(2) * spacing);
+    const Real rho0 = cfg.real("rho0", Real(1000));
+    const Real chord = cfg.real("chord", Real(0.5));
+    if (!(chord > Real(0))) {
+        throw std::runtime_error("chord must be positive");
+    }
+    const Real pi = Real(3.14159265358979323846);
+    const Real angle = cfg.real("angle_of_attack", Real(5)) * pi / Real(180);
+    const Vec3 leading_edge =
+        cfg.vec3("airfoil_leading_edge", Vec3(Real(0.5), Real(0), Real(0)));
+    const Vec3 lo = cfg.vec3("domain_min",
+                             Vec3(Real(-0.5), Real(-0.5), Real(0)));
+    const Vec3 hi = cfg.vec3("domain_max",
+                            Vec3(Real(2), Real(0.5), Real(0)));
+    const Vec3i periodic = cfg.vec3i("periodic", Vec3i(0, 0, 0));
+    const int layers = std::max(1, cfg.integer("boundary_layers", 2));
+    const Real wall_thickness = Real(layers) * spacing;
+    const Vec3 inflow =
+        cfg.vec3("inflow_velocity", Vec3(Real(1), Real(0), Real(0)));
+
+    Scene<Backend> scene;
+    scene.domain = Domain(lo, hi, periodic);
+    const Domain domain = scene.domain;
+
+    auto is_wall = [&](const Vec3& p) {
+        for (int axis = 0; axis < 3; ++axis) {
+            if (!domain.axis_active(axis) || domain.is_periodic(axis)) continue;
+            const Real c = detail::axis_coord(p, axis);
+            const Real l = detail::axis_coord(lo, axis);
+            const Real u = detail::axis_coord(hi, axis);
+            if (c < l + wall_thickness || c > u - wall_thickness) return true;
+        }
+        return false;
+    };
+
+    const preprocess::BoxRegion domain_box(lo, hi);
+    const std::vector<Vec3> lattice =
+        preprocess::generate_lattice(domain_box, spacing, 2, lo);
+
+    std::vector<Vec3> boundary_positions;
+    for (Size i = 0; i < lattice.size(); ++i) {
+        if (is_wall(lattice[i])) boundary_positions.push_back(lattice[i]);
+    }
+
+    std::vector<Vec3> profile = preprocess::naca0012_surface(
+        std::max(8, cfg.integer("surface_points", 80)), chord);
+    for (Size i = 0; i < profile.size(); ++i) {
+        profile[i] = detail::rotate_z(profile[i], angle) + leading_edge;
+    }
+    profile.push_back(profile.front());
+    const std::vector<Vec3> profile_particles =
+        preprocess::sample_polyline(profile, spacing);
+    boundary_positions.insert(boundary_positions.end(),
+                              profile_particles.begin(),
+                              profile_particles.end());
+
+    std::vector<Vec3> fluid_positions;
+    for (Size i = 0; i < lattice.size(); ++i) {
+        const Vec3 p = lattice[i];
+        if (is_wall(p)) continue;
+        if (detail::inside_naca0012(p, leading_edge, chord, angle,
+                                    Real(0.75) * spacing)) {
+            continue;
+        }
+        fluid_positions.push_back(p);
+    }
+
+    scene.particles = preprocess::build_particles<Backend>(
+        fluid_positions, boundary_positions, spacing, rho0, 2);
+    {
+        backend::HostBuffer<Backend, Vec3> velocity(scene.particles.velocity, true);
+        for (Size i = 0; i < fluid_positions.size(); ++i) velocity[i] = inflow;
+    }
+    detail::configure_params(scene, cfg, 2, h, rho0);
+    if (!cfg.has("gravity")) scene.params.gravity = Vec3();
+    return scene;
+}
 template <class Backend>
 Scene<Backend> make_scene(const io::Config& cfg) {
     const std::string name = cfg.string("scene", "dam_break");
     if (name == "dam_break") return make_dam_break<Backend>(cfg);
     if (name == "sphere_obstacle") return make_sphere_obstacle<Backend>(cfg);
     if (name == "cylinder_flow") return make_cylinder_flow<Backend>(cfg);
+    if (name == "naca0012_flow") return make_naca0012_flow<Backend>(cfg);
     throw std::runtime_error("unknown scene '" + name + "'");
 }
 
