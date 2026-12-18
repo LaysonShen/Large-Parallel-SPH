@@ -793,6 +793,16 @@ void test_wendland_kernels() {
           "Wendland support is compact");
     check(c4.derivative(Real(0.5) * c4.support_radius()) < Real(0),
           "Wendland derivative is negative inside support");
+    CubicSpline cubic(Real(0.1), 2);
+    QuinticSpline quintic(Real(0.1), 2);
+    Gaussian gaussian(Real(0.1), 2);
+    check(std::fabs(cubic.support_radius() - Real(0.2)) < Real(1e-12) &&
+              std::fabs(c2.support_radius() - Real(0.2)) < Real(1e-12),
+          "cubic and Wendland supports are 2h");
+    check(std::fabs(quintic.support_radius() - Real(0.3)) < Real(1e-12),
+          "quintic spline support is 3h");
+    check(std::fabs(gaussian.support_radius() - Real(0.4)) < Real(1e-12),
+          "truncated Gaussian support is 4h");
 }
 void test_time_integrators() {
     using namespace sph::time;

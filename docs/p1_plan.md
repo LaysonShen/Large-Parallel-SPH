@@ -34,7 +34,7 @@
 - [x] `include/sph/math/kernel.hpp` 扩展
   - [x] Wendland C2/C4/C6（模板选择，归一化数值积分）。
   - [ ] 支持不同维度的归一化和导数。
-  - [ ] 核支撑半径与 `h` 的显式约定。
+  - [x] 核支撑半径与 `h` 的显式约定（2h/3h/4h 表格与测试）。
 - [ ] 时间积分
   - [ ] symplectic Euler（现有）。
   - [x] Verlet / leapfrog。
