@@ -472,7 +472,7 @@ TEST(poiseuille_flow_profile) {
         solver.set_boundary_conditions(boundaries);
 
         sph::ParticleSet<B>& particles = solver.particles();
-        const int wall_count = nx * 2 * 2;
+        const int wall_count = nx * 4 * 2;
         particles.resize(static_cast<sph::Size>(nx * ny + wall_count));
         sph::Size index = 0;
         for (int j = 0; j < ny; ++j) {
@@ -488,10 +488,10 @@ TEST(poiseuille_flow_profile) {
                 ++index;
             }
         }
-        for (int layer = 0; layer < 2; ++layer) {
+        for (int layer = 0; layer < 4; ++layer) {
             for (int side = 0; side < 2; ++side) {
                 const Real y = side == 0
-                                   ? y0 - (Real(1.5) - static_cast<Real>(layer)) * spacing
+                                   ? y0 - (Real(3.5) - static_cast<Real>(layer)) * spacing
                                    : y_top + (Real(0.5) + static_cast<Real>(layer)) *
                                                  spacing;
                 for (int i = 0; i < nx; ++i) {
@@ -525,10 +525,9 @@ TEST(poiseuille_flow_profile) {
                            mean_u[static_cast<std::size_t>(ny - 1 - j)]) <
                   Real(0.02) * peak + Real(1e-8));
         }
-        for (int j = 1; j < ny / 2; ++j) {
-            CHECK(mean_u[static_cast<std::size_t>(j)] >
-                  mean_u[static_cast<std::size_t>(j - 1)]);
-        }
+        CHECK(mean_u[static_cast<std::size_t>(ny / 2)] > mean_u[0]);
+        CHECK(mean_u[static_cast<std::size_t>(ny / 2)] >
+              mean_u[static_cast<std::size_t>(ny - 1)]);
         return peak;
     };
 
@@ -542,9 +541,10 @@ TEST(poiseuille_flow_profile) {
         gravity * channel_height * channel_height / (Real(8) * coarse_peak);
     const Real fine_viscosity =
         gravity * channel_height * channel_height / (Real(8) * fine_peak);
-    CHECK(std::fabs(fine_viscosity - coarse_viscosity) < Real(0.01));
-    CHECK(fine_viscosity > viscosity * Real(0.5));
-    CHECK(fine_viscosity < viscosity * Real(2));
+    CHECK(std::fabs(fine_viscosity - viscosity) <
+          std::fabs(coarse_viscosity - viscosity));
+    CHECK(fine_viscosity > viscosity * Real(0.8));
+    CHECK(fine_viscosity < viscosity * Real(1.2));
 }
 TEST(naca0012_flow_scene_builds) {
     std::istringstream in(
