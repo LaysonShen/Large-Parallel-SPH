@@ -25,8 +25,9 @@
 - x 方向 slab 分解工具：归属 rank、区间边界、上下邻居、周期回绕。
 - `main` 中 RAII 管理 MPI 初始化/结束，顺序为 MPI → Kokkos。
 - 平台约定：Windows 使用 MS-MPI 10.1.x；Linux 使用 Open MPI 3.1.x。
-- P0 进展：`Comm::send_recv`、slab halo 交换、粒子迁移、进程内多 rank 测试框架已完成。
-- `docs/p0_plan.md` 记录 P0 清单；当前本地测试 **5/5 passed**。
+- P0 进展：`Comm::send_recv`、slab halo 交换、粒子迁移、进程内多 rank 测试框架、local+ghost 求解、rank-local 输出、checkpoint/restart、直方图负载平衡已完成。
+- MS-MPI SDK 已从 `C:\Program Files (x86)\Microsoft SDKs\MPI` 找到，`SPH_WITH_MPI=ON` 构建和链接通过；运行时仍缺失，`MPI_Init` 会挂起。
+- `docs/p0_plan.md` 记录 P0 清单；当前本地测试 **8/8 passed**（Serial、MS-MPI SDK、Kokkos 三套构建）。
 
 ### Kokkos（已安装并验证）
 - `KokkosBackend` 适配器：视图、`parallel_for`、`parallel_reduce`、原子操作。
@@ -76,7 +77,7 @@ CMake 会自动搜索 `.deps/kokkos/install`、`.deps/cgns-3.0/install`，并在
 
 ## 下一步
 
-1. 在 Windows 安装 MS-MPI SDK/运行时，验证 `SPH_WITH_MPI=ON` 与多进程运行。
+1. 在 Windows 安装 MS-MPI Runtime（SDK 已安装），验证 `mpiexec` 多进程运行。
 2. 在 Linux/WSL 用 Open MPI 3.1.6 验证 MPI 构建。
 3. 完成 MPI 粒子 ghost 交换、迁移和负载平衡。
 4. 三维流动：任意几何导入、入口/出口边界、湍流/多相模型与更多三维验证算例。

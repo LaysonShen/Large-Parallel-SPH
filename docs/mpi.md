@@ -60,7 +60,7 @@ cmake --build build --config Release
 mpiexec -n 4 .\build\Release\sph-sim.exe run examples\dam_break.cfg
 ```
 
-`mpiexec`/`msmpi.dll` 需要保持一致；仅安装 SDK 而缺少运行时时，程序可能能链接但无法启动。
+`mpiexec`/`msmpi.dll` 需要保持一致。仅安装 SDK 时 MPI 代码可以编译和链接，但 `MPI_Init` 在缺少运行时的情况下会挂起。
 
 ## 运行时
 
@@ -68,11 +68,13 @@ mpiexec -n 4 .\build\Release\sph-sim.exe run examples\dam_break.cfg
 `sph::comm::finalize()`；两个辅助函数都做了重复调用保护。`main` 已经用 RAII 处理这一顺序，
 并保证 MPI 在 Kokkos 之前初始化、在 Kokkos 之后结束。
 
-## 真正域分解仍需要的部分
+## 域分解进度
 
-- 在相邻 rank 之间交换 halo/ghost 粒子，层宽至少覆盖核支撑半径（`2h`）。
-- 粒子越过 slab 边界后的迁移，以及迁移前后的物种、属性、邻域表一致性。
-- 跨 rank 邻域搜索与周期方向的绕回处理。
-- 全局归约接入 CFL、最大速度和最大加速度等求解器参数（已接入时间步归约）。
-- rank-local 的 VTK/重启 I/O、负载均衡、边界条件处理。
-- 使用 `mpiexec` 的多 rank 单元/集成测试，验证非周期和周期两种 slab 拓扑。
+- [x] 在相邻 rank 之间交换 halo/ghost 粒子，层宽至少覆盖核支撑半径（`2h`）。
+- [x] 粒子越过 slab 边界后的迁移，以及迁移前后的全部场量一致性。
+- [x] 跨 rank 邻域搜索与周期方向的绕回处理。
+- [x] 全局归约接入 CFL、最大速度和最大加速度等求解器参数。
+- [x] rank-local 的 VTK/CGNS 输出。
+- [x] checkpoint/restart 与直方图负载平衡。
+- [ ] 复杂边界条件处理。
+- [ ] 使用 `mpiexec` 的多 rank 单元/集成测试，验证非周期和周期两种 slab 拓扑。

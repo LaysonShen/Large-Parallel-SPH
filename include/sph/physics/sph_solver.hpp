@@ -67,7 +67,7 @@ public:
     }
 
     Real recommended_dt(Real dt_max) const {
-        const Size n = particles_.count;
+        const Size n = particles_.local_count;
         if (n == 0) return dt_max;
 
         const Vec3View vel = particles_.velocity;
@@ -100,7 +100,7 @@ private:
     }
 
     void compute_density() {
-        const Size n = particles_.count;
+        const Size n = particles_.local_count;
         if (n == 0) return;
 
         const Vec3View pos = particles_.position;
@@ -129,7 +129,7 @@ private:
     }
 
     void compute_pressure() {
-        const Size n = particles_.count;
+        const Size n = particles_.local_count;
         if (n == 0) return;
 
         const RealView density = particles_.density;
@@ -148,7 +148,7 @@ private:
     }
 
     void compute_acceleration() {
-        const Size n = particles_.count;
+        const Size n = particles_.local_count;
         if (n == 0) return;
 
         const Vec3View pos = particles_.position;
@@ -207,7 +207,7 @@ private:
     }
 
     void integrate(Real dt) {
-        const Size n = particles_.count;
+        const Size n = particles_.local_count;
         const Vec3View pos = particles_.position;
         const Vec3View vel = particles_.velocity;
         const Vec3View acc = particles_.acceleration;
@@ -222,7 +222,7 @@ private:
     }
 
     void enforce_domain() {
-        const Size n = particles_.count;
+        const Size n = particles_.local_count;
         const Vec3View pos = particles_.position;
         const Vec3View vel = particles_.velocity;
         const IndexView material = particles_.material;

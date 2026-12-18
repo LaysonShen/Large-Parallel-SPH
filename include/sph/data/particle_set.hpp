@@ -24,7 +24,11 @@ struct ParticleSet {
 
     IndexView material; // material_fluid / material_boundary
 
+    // count is the total number of entries (owned + ghost); local_count is the
+    // prefix that this rank owns. Ghost entries participate in neighbour
+    // search and forces but are never integrated or written by their host.
     Size count = 0;
+    Size local_count = 0;
 
     void resize(Size n) {
         Backend::resize(position, n);
@@ -35,9 +39,14 @@ struct ParticleSet {
         Backend::resize(pressure, n);
         Backend::resize(material, n);
         count = n;
+        local_count = n;
     }
 
     Size size() const { return count; }
+    Size local_size() const { return local_count; }
+    bool is_ghost(Size i) const { return i >= local_count; }
+
+    void set_local_count(Size n) { local_count = n < count ? n : count; }
 };
 
 } // namespace sph

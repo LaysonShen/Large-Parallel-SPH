@@ -4,7 +4,8 @@
 
 ## 环境
 
-- [ ] Windows：安装 MS-MPI 10.1.x SDK + 运行时，`SPH_WITH_MPI=ON` 构建并多进程运行。
+- [x] Windows：MS-MPI SDK（`C:\Program Files (x86)\Microsoft SDKs\MPI`）已用于 MPI 构建和链接。
+- [ ] Windows：安装 MS-MPI Runtime 后运行 `mpiexec`。
 - [ ] Linux/WSL：构建 Open MPI 3.1.6，`SPH_WITH_MPI=ON` 构建并多进程运行。
 - [x] `Comm::send_recv` 字节级点对点原语（`MPI_Sendrecv`）。
 - [x] 进程内多 rank `FakeComm`，用于无 MPI 环境下的并发/集合通信测试。
@@ -15,9 +16,10 @@
 - [x] Slab halo/ghost 粒子打包与交换，层宽由调用方给定（通常 `2h`）。
 - [x] 粒子跨 slab 边界迁移，全部场量随粒子打包。
 - [x] 周期 slab 拓扑回绕（halo、迁移均使用独立阶段/tag）。
-- [ ] 跨 rank 邻域搜索（local + ghost）。
-- [ ] rank-local VTK/CGNS 输出与 checkpoint/restart。
-- [ ] 负载平衡与粒子数统计。
+- [x] 跨 rank 邻域搜索（local + ghost），`SphSolver` 只更新本地前缀。
+- [x] rank-local VTK/CGNS 输出（`particles_<step>_r<rank>`）。
+- [x] checkpoint/restart（binary checkpoint，按 rank 文件，恢复 slab 边界）。
+- [x] 直方图负载平衡与迁移统计（可选周期重平衡）。
 
 ## 验证
 
@@ -25,6 +27,9 @@
 - [x] 2 rank 线程化模拟交换（halo 字段、owner rank、周期回绕）。
 - [x] 迁移模拟交换的粒子守恒与确定性顺序。
 - [x] 4 rank `FakeComm` ring 交换、allreduce、bcast、barrier。
+- [x] 2 rank `distributed_step`：halo、local+ghost 求解、迁移、粒子守恒、rank-local VTP。
+- [x] checkpoint roundtrip、坏文件拒绝、ghost 前缀截断。
+- [x] 直方图负载平衡（2 rank 不均匀分布、单调边界、零粒子回退）。
 - [ ] 1 rank 与串行结果逐粒子一致。
 - [ ] 2/4 rank 粒子守恒与场量一致性（真实 MPI）。
 - [ ] 迁移前后无重复、无丢失、无 NaN/Inf（真实 MPI）。
@@ -46,7 +51,7 @@ cmake --build build\p0 --config Release --parallel
 ctest --test-dir build\p0 -C Release --output-on-failure
 ```
 
-当前结果：**5/5 tests passed**（`sph-tests`、`sph-io-tests`、`sph-halo-tests`、`sph-migration-tests`、`sph-fake-comm-tests`）。
+当前结果：**8/8 tests passed**（`sph-tests`、`sph-io-tests`、`sph-halo-tests`、`sph-migration-tests`、`sph-fake-comm-tests`、`sph-distributed-step-tests`、`sph-checkpoint-tests`、`sph-load-balance-tests`）。
 
 ## 设计约定
 

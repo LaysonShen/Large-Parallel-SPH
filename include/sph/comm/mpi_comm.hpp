@@ -43,6 +43,14 @@ public:
         MPI_Bcast(&value, 1, real_datatype(), 0, communicator_);
     }
 
+    void send_recv(const void* send_data, int send_count, int dest,
+                   int send_tag, void* recv_data, int recv_count,
+                   int source, int recv_tag) const override {
+        MPI_Sendrecv(send_data, send_count, MPI_BYTE, dest, send_tag,
+                     recv_data, recv_count, MPI_BYTE, source, recv_tag,
+                     communicator_, MPI_STATUS_IGNORE);
+    }
+
     MPI_Comm communicator() const { return communicator_; }
     MPI_Comm handle() const { return communicator_; }
 
