@@ -55,5 +55,36 @@ SPH_HD inline Mat3 cspm_correction(const Mat3& kernel_moment) {
     return kernel_moment.inverse();
 }
 
+SPH_HD inline Real zeroth_order_correction(Real kernel_sum) {
+    return (kernel_sum > Real(1e-30) || kernel_sum < -Real(1e-30))
+               ? Real(1) / kernel_sum
+               : Real(1);
+}
+
+// Unified partition-of-unity / first-moment correction.  `kernel_sum` is
+// sum_j V_j W_ij and `kernel_moment` is sum_j V_j (x_j-x_i) outer grad W_ij.
+struct OperatorCorrection {
+    Real zeroth;
+    Mat3 first;
+};
+
+SPH_HD inline OperatorCorrection make_operator_correction(
+        Real kernel_sum, const Mat3& kernel_moment) {
+    OperatorCorrection result;
+    result.zeroth = zeroth_order_correction(kernel_sum);
+    result.first = cspm_correction(kernel_moment);
+    return result;
+}
+
+SPH_HD inline Real apply_zeroth_correction(
+        Real value, const OperatorCorrection& correction) {
+    return value * correction.zeroth;
+}
+
+SPH_HD inline Vec3 apply_first_correction(
+        const Vec3& gradient, const OperatorCorrection& correction) {
+    return correction.first * gradient;
+}
+
 } // namespace math
 } // namespace sph

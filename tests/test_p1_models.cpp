@@ -643,6 +643,23 @@ void test_spatial_operators() {
     check(correction(0, 0) == Real(1) && correction(1, 1) == Real(1),
           "CSPM correction is the identity for a unit moment");
 
+    sph::Mat3 diagonal;
+    diagonal(0, 0) = Real(2);
+    diagonal(1, 1) = Real(4);
+    diagonal(2, 2) = Real(8);
+    const OperatorCorrection unified =
+        make_operator_correction(Real(0.5), diagonal);
+    check(unified.zeroth == Real(2),
+          "zeroth-order correction inverts the kernel sum");
+    check(apply_zeroth_correction(Real(3), unified) == Real(6),
+          "zeroth-order correction scales a scalar field");
+    const sph::Vec3 corrected_gradient =
+        apply_first_correction(sph::Vec3(1, 2, 4), unified);
+    check(std::fabs(corrected_gradient.x - Real(0.5)) < Real(1e-15) &&
+              std::fabs(corrected_gradient.y - Real(0.5)) < Real(1e-15) &&
+              std::fabs(corrected_gradient.z - Real(0.5)) < Real(1e-15),
+          "first-order correction applies the inverse kernel moment");
+
     const Real h = Real(0.2);
     const Real spacing = Real(0.05);
     const Real volume = spacing * spacing * spacing;
