@@ -389,10 +389,11 @@ TEST(taylor_green_convergence) {
         params.dimension = 2;
         params.h = Real(2) * spacing;
         params.rho0 = rho0;
-        params.c0 = Real(20);
+        params.c0 = Real(50);
         params.gravity = sph::Vec3();
         params.alpha = Real(0);
         params.kinematic_viscosity = viscosity;
+        params.viscosity_scheme = sph::math::ViscosityScheme::Morris;
         sph::physics::SphSolver<B> solver(domain, params);
         sph::ParticleSet<B>& particles = solver.particles();
         particles.resize(static_cast<sph::Size>(n * n));
@@ -435,10 +436,17 @@ TEST(taylor_green_convergence) {
         return std::sqrt(error / reference);
     };
     const Real coarse = run(16);
+    const Real middle = run(24);
     const Real fine = run(32);
     CHECK(std::isfinite(coarse));
+    CHECK(std::isfinite(middle));
     CHECK(std::isfinite(fine));
-    CHECK(fine < coarse);
+    CHECK(fine < middle);
+    CHECK(middle < coarse);
+    const Real order1 = std::log(coarse / middle) / std::log(Real(1.5));
+    const Real order2 = std::log(middle / fine) / std::log(Real(32.0 / 24.0));
+    CHECK(order1 > Real(0.2));
+    CHECK(order2 > Real(0.1));
 }
 TEST(poiseuille_flow_profile) {
     const Real rho0 = Real(1);
