@@ -1682,6 +1682,21 @@ void test_weno5() {
     check(std::fabs(sph::math::weno5_right(v1) -
                     sph::math::weno5_left(reversed)) < Real(1e-15),
           "WENO5 right reconstruction mirrors the left stencil");
+
+    const sph::Real z1 = std::fabs(sph::math::weno5_z_left(v1) - exact1);
+    const sph::Real z2 = std::fabs(sph::math::weno5_z_left(v2) - exact2);
+    check(z2 < z1 / Real(8), "WENO-Z converges at high order on smooth data");
+    check(z1 <= e1 + Real(1e-15),
+          "WENO-Z is no less accurate than WENO-JS on smooth data");
+    const sph::Real z_step = sph::math::weno5_z_left(step);
+    check(z_step >= Real(0) && z_step <= Real(1),
+          "WENO-Z reconstruction is bounded at a step");
+    check(std::fabs(sph::math::weno5_z_right(linear) - Real(1.5)) <
+              Real(1e-12),
+          "WENO-Z right reconstruction is exact for a linear field");
+    check(std::fabs(sph::math::weno5_z_right(v1) -
+                    sph::math::weno5_z_left(reversed)) < Real(1e-15),
+          "WENO-Z right reconstruction mirrors the left stencil");
 }
 
 void test_flux_limiters() {

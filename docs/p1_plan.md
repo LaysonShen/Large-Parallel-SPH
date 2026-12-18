@@ -25,7 +25,7 @@
   - [x] 粘性/Laplacian： standard、Brookshaw、Morris。
   - [x] MLS 一阶核梯度修正。
   - [x] zeroth/first-order correction 统一封装、CSPM。
-  - [x] WENO5 左右偏重构工具（`include/sph/math/weno.hpp`）。
+  - [x] WENO5/WENO-Z 左右偏重构工具（`include/sph/math/weno.hpp`）。
   - [x] 1D DG 标量对流原型（`include/sph/math/dg1d.hpp`，p=0/1）。
   - [x] 通量限制器：Minmod、Superbee、van Leer、MC、Osher、Koren、van Albada，并接入 DG 斜率限制。
   - [x] HLLC、HLL、Rusanov、Roe Riemann 求解器；HLLC + MUSCL 的 Sod 激波管测试。
