@@ -21,6 +21,10 @@ struct ParticleSet {
     RealView mass;
     RealView density;
     RealView pressure;
+    RealView turbulence_k;
+    RealView turbulence_epsilon;
+    RealView turbulence_omega;
+    RealView turbulence_nu_tilde;
 
     IndexView material; // material_fluid / material_boundary
 
@@ -37,7 +41,15 @@ struct ParticleSet {
         Backend::resize(mass, n);
         Backend::resize(density, n);
         Backend::resize(pressure, n);
+        Backend::resize(turbulence_k, n);
+        Backend::resize(turbulence_epsilon, n);
+        Backend::resize(turbulence_omega, n);
+        Backend::resize(turbulence_nu_tilde, n);
         Backend::resize(material, n);
+        Backend::fill(turbulence_k, Real(1e-6));
+        Backend::fill(turbulence_epsilon, Real(1e-6));
+        Backend::fill(turbulence_omega, Real(1));
+        Backend::fill(turbulence_nu_tilde, Real(0));
         count = n;
         local_count = n;
     }

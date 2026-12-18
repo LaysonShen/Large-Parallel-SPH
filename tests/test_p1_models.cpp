@@ -265,6 +265,53 @@ void test_dg2d() {
     check(std::log(coarse / fine) / std::log(Real(2)) > Real(1),
           "DG2D converges faster than first order");
 }
+void test_turbulence_transport() {
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0), sph::Vec3i(1, 1, 0));
+    sph::physics::SphSolver<B>::Params params;
+    params.dimension = 2;
+    params.h = Real(0.2);
+    params.rho0 = Real(1000);
+    params.c0 = Real(20);
+    params.gravity = Vec3();
+    params.turbulence_model = sph::turbulence::TurbulenceModel::KEpsilon;
+    params.turbulence_transport = true;
+    sph::physics::SphSolver<B> solver(domain, params);
+    sph::ParticleSet<B>& particles = solver.particles();
+
+    const int nx = 10;
+    const int ny = 10;
+    const Real spacing = Real(0.1);
+    particles.resize(static_cast<sph::Size>(nx * ny));
+    for (int j = 0; j < ny; ++j) {
+        for (int i = 0; i < nx; ++i) {
+            const sph::Size index = static_cast<sph::Size>(j * nx + i);
+            const Real y = (static_cast<Real>(j) + Real(0.5)) * spacing;
+            particles.position[index] =
+                Vec3((static_cast<Real>(i) + Real(0.5)) * spacing, y, 0);
+            particles.velocity[index] = Vec3(Real(0.1) * y, 0, 0);
+            particles.mass[index] = params.rho0 * spacing * spacing;
+            particles.density[index] = params.rho0;
+            particles.pressure[index] = Real(0);
+            particles.material[index] = sph::material_fluid;
+            particles.turbulence_k[index] = Real(1e-3);
+            particles.turbulence_epsilon[index] = Real(1e-3);
+            particles.turbulence_omega[index] = Real(1);
+        }
+    }
+    solver.reset_density();
+    for (int step = 0; step < 5; ++step) solver.step(Real(1e-5));
+    for (sph::Size i = 0; i < particles.local_count; ++i) {
+        check(std::isfinite(particles.turbulence_k[i]) &&
+                  particles.turbulence_k[i] > Real(0),
+              "k-epsilon transport keeps k positive and finite");
+        check(std::isfinite(particles.turbulence_epsilon[i]) &&
+                  particles.turbulence_epsilon[i] > Real(0),
+              "k-epsilon transport keeps epsilon positive and finite");
+        check(std::isfinite(particles.turbulence_omega[i]) &&
+                  particles.turbulence_omega[i] > Real(0),
+              "k-epsilon transport keeps omega positive and finite");
+    }
+}
 void test_hydrostatic_balance() {
     using namespace sph::math;
     const Real h = Real(0.04);
@@ -926,6 +973,7 @@ int main() {
     test_more_limiters();
     test_spatial_operators();
     test_dg2d();
+    test_turbulence_transport();
     test_hydrostatic_balance();
     test_naca0012();
     test_wall_function();

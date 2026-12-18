@@ -92,6 +92,16 @@ int run(const std::string& path) {
     scene.params.ddes_model.c_des = cfg.real("ddes_c_des", sph::Real(0.65));
     scene.params.ddes_model.filter_width =
         cfg.real("ddes_delta", scene.params.h);
+    scene.params.turbulence_transport =
+        cfg.boolean("turbulence_transport", false);
+    scene.params.turbulence_sigma_k =
+        cfg.real("turbulence_sigma_k", scene.params.turbulence_sigma_k);
+    scene.params.turbulence_sigma_epsilon =
+        cfg.real("turbulence_sigma_epsilon", scene.params.turbulence_sigma_epsilon);
+    scene.params.turbulence_sigma_omega =
+        cfg.real("turbulence_sigma_omega", scene.params.turbulence_sigma_omega);
+    scene.params.turbulence_sigma_nu =
+        cfg.real("turbulence_sigma_nu", scene.params.turbulence_sigma_nu);
 
     sph::comm::MpiComm communicator;
     sph::sim::Simulation<Backend> simulation(scene.domain, scene.params, &communicator);

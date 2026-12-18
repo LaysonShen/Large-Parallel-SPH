@@ -55,6 +55,11 @@ public:
         turbulence::DdesModel ddes_model;
         Real sa_nu_tilde;
         Real sa_wall_distance;
+        bool turbulence_transport;
+        Real turbulence_sigma_k;
+        Real turbulence_sigma_epsilon;
+        Real turbulence_sigma_omega;
+        Real turbulence_sigma_nu;
 
         Params()
             : dimension(2), h(Real(0.02)), rho0(Real(1000)), c0(Real(20)),
@@ -68,7 +73,9 @@ public:
               les_enabled(false), les_model(),
               turbulence_model(turbulence::TurbulenceModel::Inviscid),
               sa_model(), ddes_model(), sa_nu_tilde(Real(0)),
-              sa_wall_distance(Real(1)) {}
+              sa_wall_distance(Real(1)), turbulence_transport(false),
+              turbulence_sigma_k(Real(1)), turbulence_sigma_epsilon(Real(1.3)),
+              turbulence_sigma_omega(Real(0.5)), turbulence_sigma_nu(Real(2.0 / 3.0)) {}
     };
 
     SphSolver(const Domain& domain, const Params& params,
@@ -106,6 +113,7 @@ public:
         compute_pressure();
         compute_acceleration();
         integrate(dt);
+        if (params_.turbulence_transport) update_turbulence(dt);
         enforce_domain();
     }
 
@@ -247,6 +255,10 @@ private:
 
         const RealView density = particles_.density;
         const RealView pressure = particles_.pressure;
+        const RealView tke = particles_.turbulence_k;
+        const RealView epsilon = particles_.turbulence_epsilon;
+        const RealView omega = particles_.turbulence_omega;
+        const RealView nu_tilde = particles_.turbulence_nu_tilde;
         const IndexView material = particles_.material;
         const Real rho0 = params_.rho0;
         const Real c0 = params_.c0;
@@ -270,6 +282,10 @@ private:
         const RealView mass = particles_.mass;
         const RealView density = particles_.density;
         const RealView pressure = particles_.pressure;
+        const RealView tke = particles_.turbulence_k;
+        const RealView epsilon = particles_.turbulence_epsilon;
+        const RealView omega = particles_.turbulence_omega;
+        const RealView nu_tilde = particles_.turbulence_nu_tilde;
         const IndexView material = particles_.material;
         const neighbor::CellList<Backend> cells = cells_;
         const Domain domain = domain_;
@@ -292,6 +308,12 @@ private:
         const turbulence::DdesModel ddes_model = params_.ddes_model;
         const Real sa_nu_tilde = params_.sa_nu_tilde;
         const Real sa_wall_distance = params_.sa_wall_distance;
+        const bool turbulence_transport = params_.turbulence_transport;
+        if (turbulence_transport &&
+            strain_magnitude_.size() != particles_.count) {
+            Backend::resize(strain_magnitude_, particles_.count);
+        }
+        const RealView strain_view = strain_magnitude_;
 
         Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
             if (material(i) == material_boundary) {
@@ -311,7 +333,10 @@ private:
                 les_enabled ||
                 turbulence_model == turbulence::TurbulenceModel::Smagorinsky ||
                 turbulence_model == turbulence::TurbulenceModel::SpalartAllmaras ||
-                turbulence_model == turbulence::TurbulenceModel::Ddes;
+                turbulence_model == turbulence::TurbulenceModel::Ddes ||
+                turbulence_model == turbulence::TurbulenceModel::KEpsilon ||
+                turbulence_model == turbulence::TurbulenceModel::KOmegaSst ||
+                turbulence_transport;
             if (needs_gradient) {
                 Real gradient[3][3] = {};
                 cells.for_neighbors(i, pi, [&](Index j) {
@@ -336,6 +361,9 @@ private:
                     gradient[2][1] += factor * dv.z * grad.y;
                     gradient[2][2] += factor * dv.z * grad.z;
                 });
+                if (turbulence_transport) {
+                    strain_view(i) = les_model.strain_rate_magnitude(gradient);
+                }
                 Real nu_t = Real(0);
                 if (les_enabled &&
                     turbulence_model == turbulence::TurbulenceModel::Inviscid) {
@@ -352,6 +380,17 @@ private:
                         les_model.strain_rate_magnitude(gradient);
                     nu_t = ddes_model.eddy_viscosity(
                         sa_nu_tilde, strain, sa_wall_distance);
+                } else if (turbulence_model ==
+                           turbulence::TurbulenceModel::KEpsilon) {
+                    const Real kk = tke(i) > Real(1e-8) ? tke(i) : Real(1e-8);
+                    const Real ee =
+                        epsilon(i) > Real(1e-10) ? epsilon(i) : Real(1e-10);
+                    nu_t = Real(0.09) * kk * kk / ee;
+                } else if (turbulence_model ==
+                           turbulence::TurbulenceModel::KOmegaSst) {
+                    const Real kk = tke(i) > Real(1e-8) ? tke(i) : Real(1e-8);
+                    const Real oo = omega(i) > Real(1e-8) ? omega(i) : Real(1e-8);
+                    nu_t = kk / oo;
                 }
                 alpha_eff += Real(2) * nu_t / (c0 * h);
             }
@@ -437,6 +476,106 @@ private:
         });
     }
 
+    void update_turbulence(Real dt) {
+        const Size n = particles_.local_count;
+        if (n == 0) return;
+        const Vec3View pos = particles_.position;
+        const RealView mass = particles_.mass;
+        const RealView density = particles_.density;
+        const RealView tke = particles_.turbulence_k;
+        const RealView epsilon = particles_.turbulence_epsilon;
+        const RealView omega = particles_.turbulence_omega;
+        const RealView nu_tilde = particles_.turbulence_nu_tilde;
+        const IndexView material = particles_.material;
+        const RealView strain = strain_magnitude_;
+        const neighbor::CellList<Backend> cells = cells_;
+        const Domain domain = domain_;
+        const Real h = params_.h;
+        const int dimension = params_.dimension;
+        const Real molecular = params_.kinematic_viscosity;
+        const Real sigma_k = params_.turbulence_sigma_k;
+        const Real sigma_e = params_.turbulence_sigma_epsilon;
+        const Real sigma_o = params_.turbulence_sigma_omega;
+        const Real sigma_n = params_.turbulence_sigma_nu;
+        const Real rho_floor = params_.rho0 * Real(1e-6);
+        const turbulence::TurbulenceModel model = params_.turbulence_model;
+        const turbulence::SpalartAllmarasModel sa = params_.sa_model;
+        const turbulence::DdesModel ddes = params_.ddes_model;
+        const Real wall_distance = params_.sa_wall_distance;
+
+        Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
+            if (material(i) == material_boundary) return;
+            const math::CubicSpline kernel(h, dimension);
+            const Vec3 pi = pos(i);
+            Real kk = tke(i) > Real(1e-8) ? tke(i) : Real(1e-8);
+            Real ee = epsilon(i) > Real(1e-10) ? epsilon(i) : Real(1e-10);
+            Real oo = omega(i) > Real(1e-8) ? omega(i) : Real(1e-8);
+            Real nt = nu_tilde(i) > Real(0) ? nu_tilde(i) : Real(0);
+            const Real s = strain(i);
+
+            Real nut = Real(0);
+            if (model == turbulence::TurbulenceModel::KEpsilon) {
+                nut = Real(0.09) * kk * kk / ee;
+            } else if (model == turbulence::TurbulenceModel::KOmegaSst) {
+                nut = kk / oo;
+            } else if (model == turbulence::TurbulenceModel::SpalartAllmaras) {
+                nut = sa.eddy_viscosity(nt);
+            } else if (model == turbulence::TurbulenceModel::Ddes) {
+                nut = ddes.eddy_viscosity(nt, s, wall_distance);
+            }
+
+            const Real production = Real(2) * nut * s * s;
+            Real source_k = Real(0);
+            Real source_e = Real(0);
+            Real source_o = Real(0);
+            Real source_n = Real(0);
+            if (model == turbulence::TurbulenceModel::KEpsilon) {
+                source_k = production - ee;
+                source_e = Real(1.44) * (ee / kk) * production -
+                           Real(1.92) * ee * ee / kk;
+            } else if (model == turbulence::TurbulenceModel::KOmegaSst) {
+                source_k = production - Real(0.09) * kk * oo;
+                source_o = Real(0.52) * (oo / kk) * production -
+                           Real(0.075) * oo * oo;
+            } else if (model == turbulence::TurbulenceModel::SpalartAllmaras ||
+                       model == turbulence::TurbulenceModel::Ddes) {
+                source_n = sa.production(nt, s) - sa.destruction(nt, wall_distance);
+            }
+
+            const Real gamma_k = molecular + nut / sigma_k;
+            const Real gamma_e = molecular + nut / sigma_e;
+            const Real gamma_o = molecular + nut / sigma_o;
+            const Real gamma_n = molecular + nut / sigma_n;
+            Real diffusion_k = Real(0);
+            Real diffusion_e = Real(0);
+            Real diffusion_o = Real(0);
+            Real diffusion_n = Real(0);
+            cells.for_neighbors(i, pi, [&](Index j) {
+                const Size jj = Size(j);
+                const Vec3 r = domain.minimum_image(pi - pos(jj));
+                const Real rn = norm(r);
+                if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
+                const Vec3 grad = kernel.gradient(r);
+                const Real rhoj = density(jj) > rho_floor ? density(jj) : rho_floor;
+                const Real volume = mass(jj) / rhoj;
+                const Real laplace =
+                    dot(r, grad) / (rn * rn + Real(0.01) * h * h);
+                diffusion_k += volume * gamma_k * (kk - tke(jj)) * laplace;
+                diffusion_e += volume * gamma_e * (ee - epsilon(jj)) * laplace;
+                diffusion_o += volume * gamma_o * (oo - omega(jj)) * laplace;
+                diffusion_n += volume * gamma_n * (nt - nu_tilde(jj)) * laplace;
+            });
+
+            tke(i) = kk + dt * (source_k + diffusion_k);
+            epsilon(i) = ee + dt * (source_e + diffusion_e);
+            omega(i) = oo + dt * (source_o + diffusion_o);
+            nu_tilde(i) = nt + dt * (source_n + diffusion_n);
+            if (tke(i) < Real(1e-8)) tke(i) = Real(1e-8);
+            if (epsilon(i) < Real(1e-10)) epsilon(i) = Real(1e-10);
+            if (omega(i) < Real(1e-8)) omega(i) = Real(1e-8);
+            if (nu_tilde(i) < Real(0)) nu_tilde(i) = Real(0);
+        });
+    }
     void enforce_domain() {
         const Size n = particles_.local_count;
         const Vec3View pos = particles_.position;
@@ -483,6 +622,7 @@ private:
     int density_step_;
     ParticleSet<Backend> particles_;
     neighbor::CellList<Backend> cells_;
+    RealView strain_magnitude_;
 };
 
 } // namespace physics

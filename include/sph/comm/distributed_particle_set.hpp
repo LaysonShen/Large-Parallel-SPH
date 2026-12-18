@@ -71,6 +71,18 @@ ParticleSet<Backend> make_local_with_ghosts(
     distributed_detail::assemble_with_tail<Backend, Real>(
         local.pressure, output.pressure, local_count, total_count,
         [&](Size k) -> Real { return ghosts[k].pressure; });
+    distributed_detail::assemble_with_tail<Backend, Real>(
+        local.turbulence_k, output.turbulence_k, local_count, total_count,
+        [&](Size) -> Real { return Real(0); });
+    distributed_detail::assemble_with_tail<Backend, Real>(
+        local.turbulence_epsilon, output.turbulence_epsilon, local_count,
+        total_count, [&](Size) -> Real { return Real(1e-6); });
+    distributed_detail::assemble_with_tail<Backend, Real>(
+        local.turbulence_omega, output.turbulence_omega, local_count,
+        total_count, [&](Size) -> Real { return Real(1); });
+    distributed_detail::assemble_with_tail<Backend, Real>(
+        local.turbulence_nu_tilde, output.turbulence_nu_tilde, local_count,
+        total_count, [&](Size) -> Real { return Real(0); });
     distributed_detail::assemble_with_tail<Backend, Index>(
         local.material, output.material, local_count, total_count,
         [&](Size k) -> Index { return ghosts[k].material; });
@@ -99,6 +111,14 @@ ParticleSet<Backend> extract_owned_particles(
         particles.density, output.density, n);
     distributed_detail::copy_prefix<Backend, Real>(
         particles.pressure, output.pressure, n);
+    distributed_detail::copy_prefix<Backend, Real>(
+        particles.turbulence_k, output.turbulence_k, n);
+    distributed_detail::copy_prefix<Backend, Real>(
+        particles.turbulence_epsilon, output.turbulence_epsilon, n);
+    distributed_detail::copy_prefix<Backend, Real>(
+        particles.turbulence_omega, output.turbulence_omega, n);
+    distributed_detail::copy_prefix<Backend, Real>(
+        particles.turbulence_nu_tilde, output.turbulence_nu_tilde, n);
     distributed_detail::copy_prefix<Backend, Index>(
         particles.material, output.material, n);
 
@@ -141,6 +161,14 @@ ParticleSet<Backend> select_particles(
         source.density, output.density, indices);
     distributed_detail::select_indices<Backend, Real>(
         source.pressure, output.pressure, indices);
+    distributed_detail::select_indices<Backend, Real>(
+        source.turbulence_k, output.turbulence_k, indices);
+    distributed_detail::select_indices<Backend, Real>(
+        source.turbulence_epsilon, output.turbulence_epsilon, indices);
+    distributed_detail::select_indices<Backend, Real>(
+        source.turbulence_omega, output.turbulence_omega, indices);
+    distributed_detail::select_indices<Backend, Real>(
+        source.turbulence_nu_tilde, output.turbulence_nu_tilde, indices);
     distributed_detail::select_indices<Backend, Index>(
         source.material, output.material, indices);
     return output;

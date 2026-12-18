@@ -31,7 +31,7 @@
 - P1-B 首个切片：Eigen 稀疏矩阵组装、CG/BiCGSTAB、Jacobi 预处理与 Poisson/非对称测试已完成。
 - P1-A/C 首个切片：wall/inlet/outlet/far-field/open 边界、summation/continuity 密度、symmetric/Monaghan 压力梯度、Smagorinsky LES 已接入。
 - 高阶与湍流扩展：WENO5 重构、1D DG（p=0/1）对流原型、七种限制器、HLLC/HLL/Rusanov/Roe Riemann 求解器与 Sod 激波管验证、WALE、Spalart-Allmaras、DDES、k-epsilon、k-omega SST 切片与无粘模型已加入；RK2/RK4/Verlet 积分器已有测试。
-- SPH 离散扩展：混合密度格式、standard/Brookshaw/Morris 粘性算子、可配置分子粘度和 MLS 一阶核梯度修正已接入求解器；Riemann/低耗散压力梯度已加入；Dynamic Smagorinsky 系数切片、Wendland C2/C4/C6 核以及涡量/Q/Lambda2 统计量已加入；线性代数新增 GMRES(m)、SSOR 平滑器/预条件器和 IncompleteLUT 预条件；边界新增 slip/no-slip 壁面，粘性/SA/DDES 时间尺度进入自适应 CFL，并加入壁面函数工具；预处理器新增 NACA0012 翼型表面生成和 2D 圆柱绕流场景；统一 SPH 空间算子新增梯度/散度/旋度/Laplacian/连续性/压力梯度/CSPM 修正，并通过线性场重现测试；新增 Taylor-Green 涡动能衰减 smoke 验证；静水压力平衡测试修正了压力梯度必须使用粒子质量而非体积的 bug；新增 2D 笛卡尔 DG 标量对流原型及收敛测试；湍流统计新增在线均值/方差/RMS 和单边能谱；核函数族新增五次样条和高斯核，并验证 1D/2D/3D 归一化与导数。
+- SPH 离散扩展：混合密度格式、standard/Brookshaw/Morris 粘性算子、可配置分子粘度和 MLS 一阶核梯度修正已接入求解器；Riemann/低耗散压力梯度已加入；Dynamic Smagorinsky 系数切片、Wendland C2/C4/C6 核以及涡量/Q/Lambda2 统计量已加入；线性代数新增 GMRES(m)、SSOR 平滑器/预条件器和 IncompleteLUT 预条件；边界新增 slip/no-slip 壁面，粘性/SA/DDES 时间尺度进入自适应 CFL，并加入壁面函数工具；预处理器新增 NACA0012 翼型表面生成和 2D 圆柱绕流场景；统一 SPH 空间算子新增梯度/散度/旋度/Laplacian/连续性/压力梯度/CSPM 修正，并通过线性场重现测试；新增 Taylor-Green 涡动能衰减 smoke 验证；静水压力平衡测试修正了压力梯度必须使用粒子质量而非体积的 bug；新增 2D 笛卡尔 DG 标量对流原型及收敛测试；湍流统计新增在线均值/方差/RMS 和单边能谱；核函数族新增五次样条和高斯核，并验证 1D/2D/3D 归一化与导数；粒子集新增 k/epsilon/omega/SA nu_tilde 场，求解器可显式输运 k-epsilon、k-omega SST 与 SA 源项，分布式粒子复制也同步携带这些场。
 
 ### Kokkos（已安装并验证）
 - `KokkosBackend` 适配器：视图、`parallel_for`、`parallel_reduce`、原子操作。

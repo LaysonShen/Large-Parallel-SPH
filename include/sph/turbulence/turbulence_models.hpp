@@ -14,7 +14,9 @@ enum class TurbulenceModel {
     Inviscid,
     Smagorinsky,
     SpalartAllmaras,
-    Ddes
+    Ddes,
+    KEpsilon,
+    KOmegaSst
 };
 
 inline const char* turbulence_model_name(TurbulenceModel model) {
@@ -23,6 +25,8 @@ inline const char* turbulence_model_name(TurbulenceModel model) {
     case TurbulenceModel::Smagorinsky: return "smagorinsky";
     case TurbulenceModel::SpalartAllmaras: return "spalart-allmaras";
     case TurbulenceModel::Ddes: return "ddes";
+    case TurbulenceModel::KEpsilon: return "k-epsilon";
+    case TurbulenceModel::KOmegaSst: return "k-omega-sst";
     }
     return "inviscid";
 }
@@ -35,6 +39,10 @@ inline TurbulenceModel parse_turbulence_model(const std::string& value) {
         return TurbulenceModel::SpalartAllmaras;
     }
     if (value == "ddes") return TurbulenceModel::Ddes;
+    if (value == "k-epsilon" || value == "k_epsilon" || value == "ke")
+        return TurbulenceModel::KEpsilon;
+    if (value == "k-omega" || value == "k_omega" || value == "sst")
+        return TurbulenceModel::KOmegaSst;
     throw std::invalid_argument("unknown turbulence model: " + value);
 }
 
