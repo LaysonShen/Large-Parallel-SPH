@@ -4,6 +4,7 @@
 
 #include "sph/backend/host_buffer.hpp"
 #include "sph/boundary/boundary_conditions.hpp"
+#include "sph/boundary/wall_function.hpp"
 #include "sph/core/domain.hpp"
 #include "sph/core/macros.hpp"
 #include "sph/core/mat3.hpp"
@@ -60,6 +61,8 @@ public:
         Real turbulence_sigma_epsilon;
         Real turbulence_sigma_omega;
         Real turbulence_sigma_nu;
+        bool wall_function_enabled;
+        boundary::WallFunction wall_function;
 
         Params()
             : dimension(2), h(Real(0.02)), rho0(Real(1000)), c0(Real(20)),
@@ -75,7 +78,8 @@ public:
               sa_model(), ddes_model(), sa_nu_tilde(Real(0)),
               sa_wall_distance(Real(1)), turbulence_transport(false),
               turbulence_sigma_k(Real(1)), turbulence_sigma_epsilon(Real(1.3)),
-              turbulence_sigma_omega(Real(0.5)), turbulence_sigma_nu(Real(2.0 / 3.0)) {}
+              turbulence_sigma_omega(Real(0.5)), turbulence_sigma_nu(Real(2.0 / 3.0)),
+              wall_function_enabled(false), wall_function() {}
     };
 
     SphSolver(const Domain& domain, const Params& params,
@@ -309,6 +313,8 @@ private:
         const Real sa_nu_tilde = params_.sa_nu_tilde;
         const Real sa_wall_distance = params_.sa_wall_distance;
         const bool turbulence_transport = params_.turbulence_transport;
+        const bool wall_function_enabled = params_.wall_function_enabled;
+        const boundary::WallFunction wall_function = params_.wall_function;
         if (turbulence_transport &&
             strain_magnitude_.size() != particles_.count) {
             Backend::resize(strain_magnitude_, particles_.count);
@@ -454,6 +460,28 @@ private:
                         viscosity_scheme, r, grad, mass(jj), rhoi, rhoj,
                         mu_i, mu_j, h);
                     a += (vi - vel(jj)) * coefficient;
+                }
+                if (wall_function_enabled && kinematic_viscosity > Real(0) &&
+                    material(jj) == material_boundary) {
+                    const Vec3 relative = vi - vel(jj);
+                    const Vec3 normal = rn > Real(1e-12) ? r / rn : Vec3();
+                    const Vec3 tangential =
+                        relative - normal * dot(relative, normal);
+                    const Real speed = norm(tangential);
+                    if (speed > Real(1e-12)) {
+                        const Real u_tau =
+                            SPH_SQRT(kinematic_viscosity * speed / rn);
+                        const Real nu_wall = wall_function.eddy_viscosity(
+                            rn, u_tau, kinematic_viscosity);
+                        if (nu_wall > Real(0)) {
+                            const Real mu_wall = nu_wall * rhoi;
+                            const Real coefficient =
+                                math::viscosity_pair_coefficient(
+                                    viscosity_scheme, r, grad, mass(jj), rhoi,
+                                    rhoj, mu_wall, mu_wall, h);
+                            a += tangential * coefficient;
+                        }
+                    }
                 }
             });
 

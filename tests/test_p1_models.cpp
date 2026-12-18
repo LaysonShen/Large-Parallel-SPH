@@ -265,6 +265,43 @@ void test_dg2d() {
     check(std::log(coarse / fine) / std::log(Real(2)) > Real(1),
           "DG2D converges faster than first order");
 }
+void test_wall_function_coupling() {
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0),
+                             sph::Vec3i(1, 0, 0));
+    auto run = [&](bool wall_function) {
+        sph::physics::SphSolver<B>::Params params;
+        params.dimension = 2;
+        params.h = Real(0.1);
+        params.rho0 = Real(1000);
+        params.c0 = Real(20);
+        params.gravity = Vec3();
+        params.alpha = Real(0);
+        params.kinematic_viscosity = Real(1e-5);
+        params.wall_function_enabled = wall_function;
+        sph::physics::SphSolver<B> solver(domain, params);
+        sph::ParticleSet<B>& particles = solver.particles();
+        particles.resize(2);
+        particles.position[0] = Vec3(Real(0.5), Real(0.55), 0);
+        particles.velocity[0] = Vec3(1, 0, 0);
+        particles.mass[0] = Real(2.5);
+        particles.density[0] = Real(1000);
+        particles.pressure[0] = Real(0);
+        particles.material[0] = sph::material_fluid;
+        particles.position[1] = Vec3(Real(0.5), Real(0.45), 0);
+        particles.velocity[1] = Vec3();
+        particles.mass[1] = Real(2.5);
+        particles.density[1] = Real(1000);
+        particles.pressure[1] = Real(0);
+        particles.material[1] = sph::material_boundary;
+        solver.reset_density();
+        for (int step = 0; step < 5; ++step) solver.step(Real(1e-5));
+        return particles.velocity[0].x;
+    };
+    const Real without_wall_function = run(false);
+    const Real with_wall_function = run(true);
+    check(with_wall_function < without_wall_function,
+          "wall function adds near-wall tangential damping");
+}
 void test_turbulence_transport() {
     const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0), sph::Vec3i(1, 1, 0));
     sph::physics::SphSolver<B>::Params params;
@@ -973,6 +1010,7 @@ int main() {
     test_more_limiters();
     test_spatial_operators();
     test_dg2d();
+    test_wall_function_coupling();
     test_turbulence_transport();
     test_hydrostatic_balance();
     test_naca0012();

@@ -102,6 +102,12 @@ int run(const std::string& path) {
         cfg.real("turbulence_sigma_omega", scene.params.turbulence_sigma_omega);
     scene.params.turbulence_sigma_nu =
         cfg.real("turbulence_sigma_nu", scene.params.turbulence_sigma_nu);
+    scene.params.wall_function_enabled =
+        cfg.boolean("wall_function", false);
+    scene.params.wall_function.kappa =
+        cfg.real("wall_function_kappa", scene.params.wall_function.kappa);
+    scene.params.wall_function.intercept =
+        cfg.real("wall_function_intercept", scene.params.wall_function.intercept);
 
     sph::comm::MpiComm communicator;
     sph::sim::Simulation<Backend> simulation(scene.domain, scene.params, &communicator);
