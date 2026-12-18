@@ -165,7 +165,6 @@ void test_turbulence_models() {
     check(fd_rans < Real(1e-6), "DDES keeps RANS length near the wall");
     const Real fd_les = ddes.shielding(Real(1e-8), Real(1), Real(1));
     check(fd_les > Real(0.99), "DDES switches to LES away from the wall");
-    std::cerr << "ddes near length=" << ddes.length_scale(Real(1), Real(1), Real(0.01)) << "\n";
     check(std::fabs(ddes.length_scale(Real(1), Real(1), Real(0.01)) -
                     Real(0.01)) < Real(1e-4),
           "DDES near-wall length is the wall distance");
@@ -204,6 +203,37 @@ void test_weno5() {
           "WENO5 reconstruction is bounded at a step");
 }
 
+void test_flux_limiters() {
+    using namespace sph::math;
+    check(limiter_value(FluxLimiter::Minmod, Real(0.5)) == Real(0.5),
+          "minmod keeps a small ratio");
+    check(limiter_value(FluxLimiter::Minmod, Real(2)) == Real(1),
+          "minmod clips a large ratio");
+    check(limiter_value(FluxLimiter::Superbee, Real(0.5)) == Real(1),
+          "superbee is compressive");
+    check(std::fabs(limiter_value(FluxLimiter::VanLeer, Real(0.5)) -
+                    Real(2.0 / 3.0)) < Real(1e-12),
+          "van Leer matches its formula");
+    check(limiter_value(FluxLimiter::Mc, Real(0.5)) == Real(0.75),
+          "MC matches its formula");
+    check(limiter_value(FluxLimiter::Superbee, Real(-1)) == Real(0),
+          "limiters clip local extrema");
+
+    const LinearReconstruction rec =
+        limit_linear(Real(0), Real(0.5), Real(1), FluxLimiter::Minmod);
+    check(rec.left_face >= Real(0) && rec.left_face <= Real(0.5),
+          "limited left face stays in its cell range");
+    check(rec.right_face >= Real(0.5) && rec.right_face <= Real(1),
+          "limited right face stays in its cell range");
+
+    const LinearReconstruction ext =
+        limit_linear(Real(0), Real(1), Real(0), FluxLimiter::Superbee);
+    check(ext.left_face == Real(1) && ext.right_face == Real(1),
+          "limiter flattens a local extremum");
+
+    check(parse_flux_limiter("superbee") == FluxLimiter::Superbee,
+          "superbee limiter parses");
+}
 void test_dg_advection() {
     const sph::Real pi = Real(3.14159265358979323846);
     const sph::Real length = Real(2) * pi;
@@ -234,11 +264,26 @@ void test_dg_advection() {
 
     check(std::fabs(dg1.total_mass() - mass_before) < Real(1e-10),
           "DG conserves mass over a periodic period");
-    std::cerr << "dg0=" << error(dg0) << " dg1=" << error(dg1) << "\n";
     check(error(dg1) < error(dg0),
           "DG order 1 beats order 0 on a sine wave");
     check(error(dg1) < Real(0.1),
           "DG order 1 sine-wave error is small");
+
+    sph::math::Dg1DAdvection dg_limited(cells, length, Real(1), 1);
+    dg_limited.initialize([](sph::Real x) {
+        return x < Real(3.14159265358979323846) ? Real(0) : Real(1);
+    });
+    const sph::Real dt_limited = dg_limited.stable_dt();
+    for (int i = 0; i < 50; ++i) {
+        dg_limited.step(dt_limited);
+        dg_limited.limit(sph::math::FluxLimiter::Minmod);
+    }
+    bool bounded = true;
+    for (int c = 0; c < dg_limited.cells(); ++c) {
+        const sph::Real value = dg_limited.cell_average(c);
+        if (value < -Real(0.05) || value > Real(1.05)) bounded = false;
+    }
+    check(bounded, "limited DG keeps a step within bounds");
 }
 
 } // namespace
@@ -249,6 +294,7 @@ int main() {
     test_smagorinsky();
     test_turbulence_models();
     test_weno5();
+    test_flux_limiters();
     test_dg_advection();
     test_solver_integration();
 

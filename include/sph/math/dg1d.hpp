@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "sph/core/types.hpp"
+#include "sph/math/limiters.hpp"
 
 namespace sph {
 namespace math {
@@ -75,6 +76,26 @@ public:
         for (Size i = 0; i < coefficients_.size(); ++i) u2[i] = u1[i] + dt * k2[i];
         for (Size i = 0; i < coefficients_.size(); ++i) {
             coefficients_[i] = Real(0.5) * (coefficients_[i] + u2[i]);
+        }
+    }
+
+    // TVD slope limiting for the p=1 mode.  The cell mean is kept and the
+    // slope is restricted by the neighbouring cell means.
+    void limit(FluxLimiter limiter) {
+        if (order_ == 0) return;
+        for (int cell = 0; cell < cells_; ++cell) {
+            const int left = (cell + cells_ - 1) % cells_;
+            const int right = (cell + 1) % cells_;
+            const Real u0 = coefficients_[index(cell, 0)];
+            const Real u1 = coefficients_[index(cell, 1)];
+            const Real u_left = coefficients_[index(left, 0)];
+            const Real u_right = coefficients_[index(right, 0)];
+            const LinearReconstruction rec =
+                limit_linear(u_left, u0, u_right, limiter);
+            Real limited = rec.right_face - u0;
+            if (u1 * limited <= Real(0)) limited = Real(0);
+            if (std::fabs(limited) > std::fabs(u1)) limited = u1;
+            coefficients_[index(cell, 1)] = limited;
         }
     }
 
