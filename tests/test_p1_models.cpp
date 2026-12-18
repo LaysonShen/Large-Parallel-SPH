@@ -1119,6 +1119,15 @@ void test_weno5() {
     const sph::Real rs = sph::math::weno5_left(step);
     check(rs >= Real(0) && rs <= Real(1),
           "WENO5 reconstruction is bounded at a step");
+
+    const sph::Real linear[5] = {0, 1, 2, 3, 4};
+    check(std::fabs(sph::math::weno5_right(linear) - Real(1.5)) <
+              Real(1e-12),
+          "WENO5 right reconstruction is exact for a linear field");
+    const sph::Real reversed[5] = {v1[4], v1[3], v1[2], v1[1], v1[0]};
+    check(std::fabs(sph::math::weno5_right(v1) -
+                    sph::math::weno5_left(reversed)) < Real(1e-15),
+          "WENO5 right reconstruction mirrors the left stencil");
 }
 
 void test_flux_limiters() {

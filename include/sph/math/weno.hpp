@@ -42,5 +42,13 @@ SPH_HD inline Real weno5_left(const Real v[5], Real epsilon = Real(1e-6)) {
                  Real(1.0 / 6.0) * v[4]);
 }
 
+// Right-biased WENO5 reconstruction at the left interface of v[2].
+// v[0..4] are cell averages from left to right; the returned value is the
+// right-side state at the interface between v[1] and v[2].
+SPH_HD inline Real weno5_right(const Real v[5], Real epsilon = Real(1e-6)) {
+    const Real reversed[5] = {v[4], v[3], v[2], v[1], v[0]};
+    return weno5_left(reversed, epsilon);
+}
+
 } // namespace math
 } // namespace sph
