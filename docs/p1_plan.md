@@ -28,7 +28,7 @@
   - [x] WENO5/WENO-Z 左右偏重构工具（`include/sph/math/weno.hpp`）。
   - [x] 1D DG 标量对流原型（`include/sph/math/dg1d.hpp`，p=0/1）。
   - [x] 通量限制器：Minmod、Superbee、van Leer、MC、Osher、Koren、van Albada，并接入 DG 斜率限制。
-  - [x] HLLC、HLL、Rusanov、Roe Riemann 求解器；HLLC + MUSCL 的 Sod 激波管测试。
+  - [x] HLLC、HLL、Rusanov、Roe Riemann 求解器（Roe 含 Harten-Hyman 熵修正）；HLLC + MUSCL 的 Sod 激波管测试。
   - [x] WENO5/MUSCL + HLLC/HLL/Rusanov/Roe 一维 Euler 有限体积求解器（WENO5/WENO-Z/MUSCL、七种限制器、SSP-RK2、周期/透射边界、正性保持限制、Sod 守恒/正性/锐度验证）。
   - [x] DG 2D 笛卡尔网格标量对流原型（p=0/1，周期边界，SSP-RK2）。
   - [x] 2D Euler 方向分裂原型（Lie/Strang，复用 1D WENO/MUSCL/HLLC，重构与限制器可选；x/y 均匀数据分别与 1D 解逐点一致；横向动能计入有效压力；二维爆炸问题保持正性与 x 镜像对称）。

@@ -138,6 +138,20 @@ SPH_HD inline EulerState hll_flux(const EulerState& left,
     return result;
 }
 
+// Harten-Hyman entropy fix: smooth |lambda| when an acoustic wave spans
+// zero between the left and right states, avoiding a nonphysical expansion
+// shock at a sonic point.
+SPH_HD inline Real entropy_fixed_abs(Real lambda, Real lambda_left,
+                                   Real lambda_right) {
+    Real delta = lambda - lambda_left;
+    const Real right_gap = lambda_right - lambda;
+    if (right_gap > delta) delta = right_gap;
+    if (delta < Real(0)) delta = Real(0);
+    const Real absolute = lambda < Real(0) ? -lambda : lambda;
+    if (absolute >= delta) return absolute;
+    return Real(0.5) *
+           (lambda * lambda / (delta + Real(1e-30)) + delta);
+}
 SPH_HD inline EulerState roe_flux(const EulerState& left,
                                  const EulerState& right,
                                  Real gamma) {
@@ -168,9 +182,16 @@ SPH_HD inline EulerState roe_flux(const EulerState& left,
     const Real lambda1 = u_tilde - a_tilde;
     const Real lambda2 = u_tilde;
     const Real lambda3 = u_tilde + a_tilde;
-    const Real d1 = (lambda1 < Real(0) ? -lambda1 : lambda1) * alpha1;
-    const Real d2 = (lambda2 < Real(0) ? -lambda2 : lambda2) * alpha2;
-    const Real d3 = (lambda3 < Real(0) ? -lambda3 : lambda3) * alpha3;
+    const Real sound_left = euler_sound_speed(pl, gamma);
+    const Real sound_right = euler_sound_speed(pr, gamma);
+    const Real abs1 = entropy_fixed_abs(
+        lambda1, pl.velocity - sound_left, pr.velocity - sound_right);
+    const Real abs2 = lambda2 < Real(0) ? -lambda2 : lambda2;
+    const Real abs3 = entropy_fixed_abs(
+        lambda3, pl.velocity + sound_left, pr.velocity + sound_right);
+    const Real d1 = abs1 * alpha1;
+    const Real d2 = abs2 * alpha2;
+    const Real d3 = abs3 * alpha3;
 
     const EulerState fl = euler_physical_flux(left, gamma);
     const EulerState fr = euler_physical_flux(right, gamma);

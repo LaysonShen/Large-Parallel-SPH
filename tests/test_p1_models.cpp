@@ -1301,6 +1301,32 @@ void test_more_fluxes() {
           "Rusanov Sod interface flux is finite");
     check(std::isfinite(froe.density) && std::isfinite(froe.energy),
           "Roe Sod interface flux is finite");
+
+    check(entropy_fixed_abs(Real(0), Real(-1), Real(1)) > Real(0),
+          "entropy fix regularizes a sonic eigenvalue");
+    check(entropy_fixed_abs(Real(10), Real(0), Real(0)) == Real(10),
+          "entropy fix leaves eigenvalues outside the sonic range");
+
+    Euler1dSolver rarefaction(100, Real(1), gamma, EulerFlux::Roe,
+                              EulerBoundary::Transmissive);
+    for (int i = 0; i < 100; ++i) {
+        PrimitiveState state;
+        state.density = Real(1);
+        state.velocity = i < 50 ? Real(-2) : Real(2);
+        state.pressure = Real(0.4);
+        rarefaction.set_primitive(i, state);
+    }
+    for (int step = 0; step < 100; ++step) rarefaction.step(Real(1e-4), true);
+    bool rarefaction_positive = true;
+    for (int i = 0; i < 100; ++i) {
+        const PrimitiveState state = rarefaction.primitive(i);
+        rarefaction_positive =
+            rarefaction_positive && std::isfinite(state.density) &&
+            std::isfinite(state.velocity) && std::isfinite(state.pressure) &&
+            state.density > Real(0) && state.pressure > Real(0);
+    }
+    check(rarefaction_positive,
+          "Roe transonic rarefaction stays finite and positive");
 }
 
 void test_wale() {
