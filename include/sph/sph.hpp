@@ -29,6 +29,7 @@
 #include "sph/io/vtk_writer.hpp"
 #include "sph/io/vtp_writer.hpp"
 #include "sph/math/dg1d.hpp"
+#include "sph/math/dg2d.hpp"
 #include "sph/math/discretization.hpp"
 #include "sph/math/euler1d.hpp"
 #include "sph/math/kernel.hpp"

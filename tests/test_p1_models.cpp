@@ -182,6 +182,55 @@ void test_viscosity_schemes() {
     check(parse_viscosity_scheme("morris") == ViscosityScheme::Morris,
           "Morris viscosity scheme parses");
 }
+void test_dg2d() {
+    using namespace sph::math;
+    const Real pi = Real(3.14159265358979323846);
+    Dg2DAdvection constant(8, 8, Real(0.125), Real(0.125),
+                           sph::Vec3(1, Real(0.5), 0), 1);
+    constant.project([](Real, Real) { return Real(1); });
+    for (int j = 0; j < constant.ny(); ++j) {
+        for (int i = 0; i < constant.nx(); ++i) {
+            check(std::fabs(constant.cell_average(i, j) - Real(1)) < Real(1e-12),
+                  "DG2D projects a constant exactly");
+        }
+    }
+    constant.step(Real(0.01));
+    for (int j = 0; j < constant.ny(); ++j) {
+        for (int i = 0; i < constant.nx(); ++i) {
+            check(std::fabs(constant.cell_average(i, j) - Real(1)) < Real(1e-10),
+                  "DG2D preserves a constant field");
+        }
+    }
+
+    auto error = [&](int n) {
+        const Real dx = Real(1) / static_cast<Real>(n);
+        Dg2DAdvection dg(n, n, dx, dx, sph::Vec3(1, 0, 0), 1);
+        dg.project([&](Real x, Real) { return std::sin(Real(2) * pi * x); });
+        const Real final_time = Real(0.1);
+        Real dt = Real(0.2) * dx;
+        const int steps = static_cast<int>(final_time / dt) + 1;
+        dt = final_time / static_cast<Real>(steps);
+        for (int step = 0; step < steps; ++step) dg.step(dt);
+        Real l1 = Real(0);
+        for (int j = 0; j < n; ++j) {
+            for (int i = 0; i < n; ++i) {
+                const Real x0 = static_cast<Real>(i) * dx;
+                const Real x1 = x0 + dx;
+                const Real exact =
+                    (std::cos(Real(2) * pi * (x0 - final_time)) -
+                     std::cos(Real(2) * pi * (x1 - final_time))) /
+                    (Real(2) * pi * dx);
+                l1 += std::fabs(dg.cell_average(i, j) - exact) * dx * dx;
+            }
+        }
+        return l1;
+    };
+    const Real coarse = error(16);
+    const Real fine = error(32);
+    check(fine < coarse, "DG2D error decreases with resolution");
+    check(std::log(coarse / fine) / std::log(Real(2)) > Real(1),
+          "DG2D converges faster than first order");
+}
 void test_hydrostatic_balance() {
     using namespace sph::math;
     const Real h = Real(0.04);
@@ -842,6 +891,7 @@ int main() {
     test_flux_limiters();
     test_more_limiters();
     test_spatial_operators();
+    test_dg2d();
     test_hydrostatic_balance();
     test_naca0012();
     test_wall_function();
