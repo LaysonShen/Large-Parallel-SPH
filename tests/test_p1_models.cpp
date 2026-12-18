@@ -334,6 +334,23 @@ void test_aerodynamic_metrics() {
             surface, Real(1), Real(1), Real(0), Real(2));
     check(lifting.lift < Real(0),
           "higher pressure on the upper surface produces downward lift");
+    const Real circulation = Real(0.1);
+    for (int i = 0; i < samples; ++i) {
+        const Real theta = Real(2) * pi * static_cast<Real>(i) /
+                           static_cast<Real>(samples);
+        const Real tangential =
+            Real(2) * std::sin(theta) + circulation;
+        surface[static_cast<sph::Size>(i)].pressure =
+            Real(0.5) * (Real(1) - tangential * tangential);
+    }
+    const sph::validation::ForceCoefficients rotating =
+        sph::validation::pressure_force_coefficients(
+            surface, Real(1), Real(1), Real(0), Real(2));
+    check(std::fabs(rotating.drag) < Real(1e-4),
+          "rotating cylinder still has zero pressure drag");
+    check(std::fabs(std::fabs(rotating.lift) -
+                    Real(2) * pi * circulation) < Real(1e-4),
+          "rotating cylinder lift matches Kutta-Joukowski");
 
     check(std::fabs(sph::validation::pressure_coefficient(
                         Real(1.5), Real(1), Real(1), Real(1)) - Real(1)) <
