@@ -21,7 +21,7 @@
 
 - [ ] `include/sph/math/spatial_operators.hpp`
   - [x] 密度： summation density、continuity density、混合形式。
-  - [ ] 压力梯度： symmetric、Monaghan、Riemann/低耗散形式。
+  - [x] 压力梯度： symmetric、Monaghan、Riemann/低耗散形式。
   - [x] 粘性/Laplacian： standard、Brookshaw、Morris。
   - [x] MLS 一阶核梯度修正。
   - [ ] zeroth/first-order correction 统一封装、CSPM。

@@ -14,7 +14,8 @@ enum class DensityScheme {
 
 enum class PressureGradientScheme {
     Symmetric,
-    Monaghan
+    Monaghan,
+    Riemann
 };
 
 inline const char* density_scheme_name(DensityScheme scheme) {
@@ -37,6 +38,7 @@ inline const char* pressure_gradient_scheme_name(PressureGradientScheme scheme) 
     switch (scheme) {
     case PressureGradientScheme::Symmetric: return "symmetric";
     case PressureGradientScheme::Monaghan: return "monaghan";
+    case PressureGradientScheme::Riemann: return "riemann";
     }
     return "symmetric";
 }
@@ -45,6 +47,7 @@ inline PressureGradientScheme parse_pressure_gradient_scheme(
         const std::string& value) {
     if (value == "symmetric") return PressureGradientScheme::Symmetric;
     if (value == "monaghan") return PressureGradientScheme::Monaghan;
+    if (value == "riemann") return PressureGradientScheme::Riemann;
     throw std::invalid_argument("unknown pressure gradient scheme: " + value);
 }
 

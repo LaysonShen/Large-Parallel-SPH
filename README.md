@@ -155,7 +155,7 @@ max = 0.35 0.45 0
 | `cfl` | real | `0.25` | CFL 系数 |
 | `gravity` | vec3 | `0 -9.81 0` | 体积力加速度 |
 | `density_scheme` | string | `summation` | `summation`、`continuity` 或 `mixed`（每 10 步用一次 summation 重置） |
-| `pressure_gradient_scheme` | string | `symmetric` | `symmetric` 或 `monaghan` |
+| `pressure_gradient_scheme` | string | `symmetric` | `symmetric`、`monaghan` 或 `riemann` |
 | `kinematic_viscosity` | real | `0` | 分子运动粘度 |
 | `viscosity_scheme` | string | `standard` | `standard`、`brookshaw` 或 `morris` |
 | `mls_correction` | bool | `false` | 启用 MLS 一阶核梯度修正 |

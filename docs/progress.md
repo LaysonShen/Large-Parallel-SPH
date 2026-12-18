@@ -31,7 +31,7 @@
 - P1-B 首个切片：Eigen 稀疏矩阵组装、CG/BiCGSTAB、Jacobi 预处理与 Poisson/非对称测试已完成。
 - P1-A/C 首个切片：wall/inlet/outlet/far-field/open 边界、summation/continuity 密度、symmetric/Monaghan 压力梯度、Smagorinsky LES 已接入。
 - 高阶与湍流扩展：WENO5 重构、1D DG（p=0/1）对流原型、七种限制器、HLLC/HLL/Rusanov/Roe Riemann 求解器与 Sod 激波管验证、WALE、Spalart-Allmaras、DDES、k-epsilon、k-omega SST 切片与无粘模型已加入；RK2/RK4/Verlet 积分器已有测试。
-- SPH 离散扩展：混合密度格式、standard/Brookshaw/Morris 粘性算子、可配置分子粘度和 MLS 一阶核梯度修正已接入求解器；Dynamic Smagorinsky 系数切片已加入。
+- SPH 离散扩展：混合密度格式、standard/Brookshaw/Morris 粘性算子、可配置分子粘度和 MLS 一阶核梯度修正已接入求解器；Riemann/低耗散压力梯度已加入；Dynamic Smagorinsky 系数切片已加入。
 
 ### Kokkos（已安装并验证）
 - `KokkosBackend` 适配器：视图、`parallel_for`、`parallel_reduce`、原子操作。

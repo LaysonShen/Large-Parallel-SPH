@@ -87,6 +87,9 @@ void test_discretization_parsing() {
     check(parse_pressure_gradient_scheme("monaghan") ==
               PressureGradientScheme::Monaghan,
           "monaghan pressure parses");
+    check(parse_pressure_gradient_scheme("riemann") ==
+              PressureGradientScheme::Riemann,
+          "riemann pressure parses");
 
     bool threw = false;
     try {
@@ -453,6 +456,28 @@ void test_solver_integration() {
         check(finite(particles.velocity[i]), "solver velocity is finite");
         check(std::isfinite(particles.density[i]) && particles.density[i] > 0,
               "solver density is positive and finite");
+    }
+
+    params.pressure_gradient_scheme =
+        sph::math::PressureGradientScheme::Riemann;
+    sph::physics::SphSolver<B> riemann_solver(domain, params);
+    sph::ParticleSet<B>& rp = riemann_solver.particles();
+    rp.resize(2);
+    for (sph::Size i = 0; i < 2; ++i) {
+        rp.position[i] =
+            sph::Vec3(Real(0.45) + Real(0.1) * static_cast<Real>(i), Real(0.5), 0);
+        rp.velocity[i] = sph::Vec3(Real(0.01) * static_cast<Real>(i + 1), 0, 0);
+        rp.mass[i] = Real(1);
+        rp.density[i] = Real(1000);
+        rp.pressure[i] = Real(0);
+        rp.material[i] = sph::material_fluid;
+    }
+    riemann_solver.reset_density();
+    for (int step = 0; step < 3; ++step) riemann_solver.step(Real(1e-5));
+    for (sph::Size i = 0; i < rp.local_count; ++i) {
+        check(finite(rp.position[i]), "Riemann pressure position is finite");
+        check(std::isfinite(rp.density[i]) && rp.density[i] > 0,
+              "Riemann pressure density is positive and finite");
     }
 }
 

@@ -376,10 +376,21 @@ private:
                     viscosity = -alpha_eff * c0 * mu / (Real(0.5) * (rhoi + rhoj));
                 }
 
-                const Real pressure_term =
-                    pressure_scheme == math::PressureGradientScheme::Symmetric
-                        ? pi_p / (rhoi * rhoi) + pj / (rhoj * rhoj)
-                        : (pi_p + pj) / (rhoi * rhoj);
+                Real pressure_term;
+                if (pressure_scheme ==
+                    math::PressureGradientScheme::Symmetric) {
+                    pressure_term =
+                        pi_p / (rhoi * rhoi) + pj / (rhoj * rhoj);
+                } else if (pressure_scheme ==
+                           math::PressureGradientScheme::Monaghan) {
+                    pressure_term = (pi_p + pj) / (rhoi * rhoj);
+                } else {
+                    const Real vdot = dot(vij, r) / (rn + Real(1e-30));
+                    Real p_star = Real(0.5) * (pi_p + pj) +
+                                  Real(0.25) * (rhoi + rhoj) * c0 * vdot;
+                    if (p_star < Real(0)) p_star = Real(0);
+                    pressure_term = Real(2) * p_star / (rhoi * rhoj);
+                }
                 const Real term = pressure_term + viscosity;
                 a -= grad * (mass(jj) * term);
 
