@@ -101,7 +101,7 @@
 ### 任务
 
 - [ ] `include/sph/turbulence/les.hpp`
-  - [ ] Smagorinsky。
+  - [x] Smagorinsky（LES 粘性已接入动量方程的等效人工粘性）。
   - [ ] WALE。
   - [ ] Dynamic Smagorinsky（后续）。
   - [ ] 过滤尺度与 SPH 支撑半径的关系。

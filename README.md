@@ -154,6 +154,11 @@ max = 0.35 0.45 0
 | `restitution` | real | `0.3` | 粒子撞到计算域边界时的恢复系数 |
 | `cfl` | real | `0.25` | CFL 系数 |
 | `gravity` | vec3 | `0 -9.81 0` | 体积力加速度 |
+| `density_scheme` | string | `summation` | `summation` 或 `continuity` |
+| `pressure_gradient_scheme` | string | `symmetric` | `symmetric` 或 `monaghan` |
+| `les` | bool | `false` | 启用 Smagorinsky LES 粘性 |
+| `smagorinsky_cs` | real | `0.1` | Smagorinsky 系数 |
+| `smagorinsky_filter` | real | `h` | LES 过滤尺度 |
 | `obstacle_center` | vec3 | 计算域中心 | `sphere_obstacle` 球心 |
 | `obstacle_radius` | real | 最小边长的 15% | `sphere_obstacle` 半径 |
 | `steps` | int | `500` | 时间步数 |
@@ -162,6 +167,14 @@ max = 0.35 0.45 0
 | `output_interval` | int | `50` | 每隔多少步输出一帧；`0` 表示不输出 |
 | `output_dir` | string | `out` | 输出目录 |
 | `output_format` | string | `vtk` | `vtk`、`vtp`、`tecplot` 或 `cgns` |
+| `boundary_x_min` 等 | string | `wall` | 六个面：`wall`、`inlet`、`outlet`、`farfield`、`open` |
+| `inlet_velocity` | vec3 | `1 0 0` | 入口面速度 |
+| `outlet_velocity` | vec3 | `0 0 0` | 出口面速度 |
+| `farfield_velocity` | vec3 | `1 0 0` | 远场面速度 |
+| `checkpoint_interval` | int | `0` | 多 rank 运行时每隔多少步写 checkpoint；`0` 关闭 |
+| `checkpoint_dir` | string | `<output_dir>/checkpoint` | checkpoint 目录 |
+| `load_balance_interval` | int | `0` | 多 rank 运行时每隔多少步重平衡；`0` 关闭 |
+| `load_balance_bins` | int | `256` | 负载平衡直方图分箱数 |
 
 ### 示例
 

@@ -3,15 +3,18 @@
 #include <cmath>
 
 #include "sph/backend/host_buffer.hpp"
+#include "sph/boundary/boundary_conditions.hpp"
 #include "sph/core/domain.hpp"
 #include "sph/core/macros.hpp"
 #include "sph/core/types.hpp"
 #include "sph/comm/comm.hpp"
 #include "sph/core/vec3.hpp"
 #include "sph/data/particle_set.hpp"
+#include "sph/math/discretization.hpp"
 #include "sph/math/kernel.hpp"
 #include "sph/neighbor/cell_list.hpp"
 #include "sph/physics/eos.hpp"
+#include "sph/turbulence/smagorinsky.hpp"
 
 namespace sph {
 namespace physics {
@@ -37,16 +40,26 @@ public:
         Real restitution;
         Real cfl;
         Vec3 gravity;
+        math::DensityScheme density_scheme;
+        math::PressureGradientScheme pressure_gradient_scheme;
+        bool les_enabled;
+        turbulence::SmagorinskyModel les_model;
 
         Params()
             : dimension(2), h(Real(0.02)), rho0(Real(1000)), c0(Real(20)),
               gamma(Real(7)), alpha(Real(0.1)), restitution(Real(0.3)),
-              cfl(Real(0.25)), gravity(Real(0), Real(-9.81), Real(0)) {}
+              cfl(Real(0.25)), gravity(Real(0), Real(-9.81), Real(0)),
+              density_scheme(math::DensityScheme::Summation),
+              pressure_gradient_scheme(math::PressureGradientScheme::Symmetric),
+              les_enabled(false), les_model() {}
     };
 
     SphSolver(const Domain& domain, const Params& params,
               const comm::Comm* communicator = nullptr)
-        : domain_(domain), params_(params), communicator_(communicator) {}
+        : domain_(domain), params_(params), communicator_(communicator),
+          boundary_conditions_(boundary::BoundaryConditions::reflecting_box(
+              domain, params.restitution)),
+          density_initialized_(false) {}
 
     ParticleSet<Backend>& particles() { return particles_; }
     const ParticleSet<Backend>& particles() const { return particles_; }
@@ -57,9 +70,19 @@ public:
     const Params& params() const { return params_; }
     const Domain& domain() const { return domain_; }
 
+    const boundary::BoundaryConditions& boundary_conditions() const {
+        return boundary_conditions_;
+    }
+
+    void set_boundary_conditions(const boundary::BoundaryConditions& conditions) {
+        boundary_conditions_ = conditions;
+    }
+
+    void reset_density() { density_initialized_ = false; }
+
     void step(Real dt) {
         rebuild_cells();
-        compute_density();
+        compute_density(dt);
         compute_pressure();
         compute_acceleration();
         integrate(dt);
@@ -99,7 +122,17 @@ private:
                      Real(2) * params_.h);
     }
 
-    void compute_density() {
+    void compute_density(Real dt) {
+        if (params_.density_scheme == math::DensityScheme::Summation ||
+            !density_initialized_) {
+            compute_density_summation();
+            density_initialized_ = true;
+            return;
+        }
+        compute_density_continuity(dt);
+    }
+
+    void compute_density_summation() {
         const Size n = particles_.local_count;
         if (n == 0) return;
 
@@ -124,6 +157,44 @@ private:
                     rho += mass(jj) * kernel.value(rn);
                 }
             });
+            density(i) = rho;
+        });
+    }
+
+    void compute_density_continuity(Real dt) {
+        const Size n = particles_.local_count;
+        if (n == 0) return;
+
+        const Vec3View pos = particles_.position;
+        const Vec3View vel = particles_.velocity;
+        const RealView mass = particles_.mass;
+        const RealView density = particles_.density;
+        const IndexView material = particles_.material;
+        const neighbor::CellList<Backend> cells = cells_;
+        const Domain domain = domain_;
+        const Real h = params_.h;
+        const Real rho_floor = params_.rho0 * Real(1e-6);
+        const int dimension = params_.dimension;
+
+        Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
+            if (material(i) == material_boundary) return;
+
+            const math::CubicSpline kernel(h, dimension);
+            const Vec3 pi = pos(i);
+            const Vec3 vi = vel(i);
+            Real rate = Real(0);
+
+            cells.for_neighbors(i, pi, [&](Index j) {
+                const Size jj = Size(j);
+                const Vec3 r = domain.minimum_image(pi - pos(jj));
+                const Real rn = norm(r);
+                if (rn > Real(1e-12) && rn < kernel.support_radius()) {
+                    rate += mass(jj) * dot(vi - vel(jj), kernel.gradient(r));
+                }
+            });
+
+            Real rho = density(i) + dt * rate;
+            if (rho < rho_floor) rho = rho_floor;
             density(i) = rho;
         });
     }
@@ -166,6 +237,10 @@ private:
         const Real alpha = params_.alpha;
         const Real rho_floor = params_.rho0 * Real(1e-6);
         const int dimension = params_.dimension;
+        const math::PressureGradientScheme pressure_scheme =
+            params_.pressure_gradient_scheme;
+        const bool les_enabled = params_.les_enabled;
+        const turbulence::SmagorinskyModel les_model = params_.les_model;
 
         Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
             if (material(i) == material_boundary) {
@@ -179,6 +254,35 @@ private:
             const Real rhoi = density(i) > rho_floor ? density(i) : rho_floor;
             const Real pi_p = pressure(i);
             Vec3 a = gravity;
+            Real alpha_eff = alpha;
+
+            if (les_enabled) {
+                Real gradient[3][3] = {};
+                cells.for_neighbors(i, pi, [&](Index j) {
+                    const Size jj = Size(j);
+                    const Vec3 r = domain.minimum_image(pi - pos(jj));
+                    const Real rn = norm(r);
+                    if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
+
+                    const Vec3 grad = kernel.gradient(r);
+                    const Real rhoj = density(jj) > rho_floor
+                                          ? density(jj)
+                                          : rho_floor;
+                    const Real factor = mass(jj) / rhoj;
+                    const Vec3 dv = vel(jj) - vi;
+                    gradient[0][0] += factor * dv.x * grad.x;
+                    gradient[0][1] += factor * dv.x * grad.y;
+                    gradient[0][2] += factor * dv.x * grad.z;
+                    gradient[1][0] += factor * dv.y * grad.x;
+                    gradient[1][1] += factor * dv.y * grad.y;
+                    gradient[1][2] += factor * dv.y * grad.z;
+                    gradient[2][0] += factor * dv.z * grad.x;
+                    gradient[2][1] += factor * dv.z * grad.y;
+                    gradient[2][2] += factor * dv.z * grad.z;
+                });
+                const Real nu_t = les_model.turbulent_viscosity(gradient);
+                alpha_eff += Real(2) * nu_t / (c0 * h);
+            }
 
             cells.for_neighbors(i, pi, [&](Index j) {
                 const Size jj = Size(j);
@@ -195,10 +299,14 @@ private:
                 const Real vr = dot(vij, r);
                 if (vr < Real(0)) {
                     const Real mu = h * vr / (rn * rn + Real(0.01) * h * h);
-                    viscosity = -alpha * c0 * mu / (Real(0.5) * (rhoi + rhoj));
+                    viscosity = -alpha_eff * c0 * mu / (Real(0.5) * (rhoi + rhoj));
                 }
 
-                const Real term = pi_p / (rhoi * rhoi) + pj / (rhoj * rhoj) + viscosity;
+                const Real pressure_term =
+                    pressure_scheme == math::PressureGradientScheme::Symmetric
+                        ? pi_p / (rhoi * rhoi) + pj / (rhoj * rhoj)
+                        : (pi_p + pj) / (rhoi * rhoj);
+                const Real term = pressure_term + viscosity;
                 a -= grad * (mass(jj) * term);
             });
 
@@ -227,7 +335,7 @@ private:
         const Vec3View vel = particles_.velocity;
         const IndexView material = particles_.material;
         const Domain domain = domain_;
-        const Real restitution = params_.restitution;
+        const boundary::BoundaryConditions bc = boundary_conditions_;
 
         Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
             if (material(i) == material_boundary) return;
@@ -236,16 +344,22 @@ private:
             Vec3 v = vel(i);
 
             if (domain.axis_active(0) && !domain.is_periodic(0)) {
-                if (p.x < domain.lower.x) { p.x = domain.lower.x; if (v.x < 0) v.x = -restitution * v.x; }
-                if (p.x > domain.upper.x) { p.x = domain.upper.x; if (v.x > 0) v.x = -restitution * v.x; }
+                boundary::apply_face_boundary(p.x, v, 0, domain.lower.x,
+                                              Real(-1), bc.x_min);
+                boundary::apply_face_boundary(p.x, v, 0, domain.upper.x,
+                                              Real(1), bc.x_max);
             }
             if (domain.axis_active(1) && !domain.is_periodic(1)) {
-                if (p.y < domain.lower.y) { p.y = domain.lower.y; if (v.y < 0) v.y = -restitution * v.y; }
-                if (p.y > domain.upper.y) { p.y = domain.upper.y; if (v.y > 0) v.y = -restitution * v.y; }
+                boundary::apply_face_boundary(p.y, v, 1, domain.lower.y,
+                                              Real(-1), bc.y_min);
+                boundary::apply_face_boundary(p.y, v, 1, domain.upper.y,
+                                              Real(1), bc.y_max);
             }
             if (domain.axis_active(2) && !domain.is_periodic(2)) {
-                if (p.z < domain.lower.z) { p.z = domain.lower.z; if (v.z < 0) v.z = -restitution * v.z; }
-                if (p.z > domain.upper.z) { p.z = domain.upper.z; if (v.z > 0) v.z = -restitution * v.z; }
+                boundary::apply_face_boundary(p.z, v, 2, domain.lower.z,
+                                              Real(-1), bc.z_min);
+                boundary::apply_face_boundary(p.z, v, 2, domain.upper.z,
+                                              Real(1), bc.z_max);
             }
 
             pos(i) = p;
@@ -256,6 +370,8 @@ private:
     Domain domain_;
     Params params_;
     const comm::Comm* communicator_;
+    boundary::BoundaryConditions boundary_conditions_;
+    bool density_initialized_;
     ParticleSet<Backend> particles_;
     neighbor::CellList<Backend> cells_;
 };

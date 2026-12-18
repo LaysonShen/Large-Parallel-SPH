@@ -197,6 +197,10 @@ if(SPH_BUILD_TESTS)
         target_link_libraries(sph-linalg-tests PRIVATE sph_core)
         add_test(NAME sph-linalg-tests COMMAND sph-linalg-tests)
     endif()
+
+    add_executable(sph-p1-model-tests tests/test_p1_models.cpp)
+    target_link_libraries(sph-p1-model-tests PRIVATE sph_core)
+    add_test(NAME sph-p1-model-tests COMMAND sph-p1-model-tests)
 endif()
 
 if(SPH_BUILD_EXAMPLES)

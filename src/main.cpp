@@ -35,6 +35,19 @@ private:
 
 namespace {
 
+sph::boundary::FaceBoundary make_face_boundary(const std::string& kind,
+                                               const sph::Vec3& velocity,
+                                               sph::Real restitution) {
+    if (kind == "wall") return sph::boundary::FaceBoundary::wall(restitution);
+    if (kind == "inlet") return sph::boundary::FaceBoundary::inlet(velocity);
+    if (kind == "outlet") return sph::boundary::FaceBoundary::outlet(velocity);
+    if (kind == "farfield" || kind == "far_field") {
+        return sph::boundary::FaceBoundary::far_field(velocity);
+    }
+    if (kind == "open") return sph::boundary::FaceBoundary::open();
+    throw std::runtime_error("unknown boundary kind: " + kind);
+}
+
 void usage() {
     std::cout
         << "Large-Parallel-SPH 0.1.0\n"
@@ -47,10 +60,43 @@ void usage() {
 int run(const std::string& path) {
     const sph::io::Config cfg = sph::io::Config::from_file(path);
     auto scene = sph::sim::make_scene<Backend>(cfg);
+    scene.params.density_scheme =
+        sph::math::parse_density_scheme(cfg.string("density_scheme", "summation"));
+    scene.params.pressure_gradient_scheme =
+        sph::math::parse_pressure_gradient_scheme(
+            cfg.string("pressure_gradient_scheme", "symmetric"));
+    scene.params.les_enabled = cfg.boolean("les", false);
+    scene.params.les_model = sph::turbulence::SmagorinskyModel(
+        cfg.real("smagorinsky_cs", sph::Real(0.1)),
+        cfg.real("smagorinsky_filter", scene.params.h));
 
     sph::comm::MpiComm communicator;
     sph::sim::Simulation<Backend> simulation(scene.domain, scene.params, &communicator);
     simulation.solver().particles() = scene.particles;
+
+    const sph::Real restitution =
+        cfg.real("restitution", scene.params.restitution);
+    const sph::Vec3 inlet_velocity =
+        cfg.vec3("inlet_velocity", sph::Vec3(1, 0, 0));
+    const sph::Vec3 outlet_velocity =
+        cfg.vec3("outlet_velocity", sph::Vec3(0, 0, 0));
+    const sph::Vec3 farfield_velocity =
+        cfg.vec3("farfield_velocity", sph::Vec3(1, 0, 0));
+    sph::boundary::BoundaryConditions boundaries =
+        sph::boundary::BoundaryConditions::reflecting_box(scene.domain, restitution);
+    boundaries.x_min = make_face_boundary(
+        cfg.string("boundary_x_min", "wall"), inlet_velocity, restitution);
+    boundaries.x_max = make_face_boundary(
+        cfg.string("boundary_x_max", "wall"), outlet_velocity, restitution);
+    boundaries.y_min = make_face_boundary(
+        cfg.string("boundary_y_min", "wall"), farfield_velocity, restitution);
+    boundaries.y_max = make_face_boundary(
+        cfg.string("boundary_y_max", "wall"), farfield_velocity, restitution);
+    boundaries.z_min = make_face_boundary(
+        cfg.string("boundary_z_min", "wall"), farfield_velocity, restitution);
+    boundaries.z_max = make_face_boundary(
+        cfg.string("boundary_z_max", "wall"), farfield_velocity, restitution);
+    simulation.solver().set_boundary_conditions(boundaries);
 
     const int steps = cfg.integer("steps", 500);
     const int output_interval = cfg.integer("output_interval", 50);

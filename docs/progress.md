@@ -27,8 +27,9 @@
 - 平台约定：Windows 使用 MS-MPI 10.1.x；Linux 使用 Open MPI 3.1.x。
 - P0 进展：`Comm::send_recv`、slab halo 交换、粒子迁移、进程内多 rank 测试框架、local+ghost 求解、rank-local 输出、checkpoint/restart、直方图负载平衡已完成。
 - MS-MPI SDK 与 Runtime 均已安装；`SPH_WITH_MPI=ON` 构建通过，`mpiexec -n 2/4` 分布式运行已验证。
-- `docs/p0_plan.md` 记录 P0 清单；当前本地测试 **9/9 passed**（Serial、MS-MPI、Kokkos 三套构建）。
+- `docs/p0_plan.md` 记录 P0 清单；当前本地测试 **10/10 passed**（Serial、MS-MPI、Kokkos 三套构建）。
 - P1-B 首个切片：Eigen 稀疏矩阵组装、CG/BiCGSTAB、Jacobi 预处理与 Poisson/非对称测试已完成。
+- P1-A/C 首个切片：wall/inlet/outlet/far-field/open 边界、summation/continuity 密度、symmetric/Monaghan 压力梯度、Smagorinsky LES 已接入。
 
 ### Kokkos（已安装并验证）
 - `KokkosBackend` 适配器：视图、`parallel_for`、`parallel_reduce`、原子操作。
