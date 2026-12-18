@@ -1,0 +1,6 @@
+build/
+out/
+out_*/
+.vs/
+*.vtk
+*.log

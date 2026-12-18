@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "cmakeMinimumRequired": { "major": 3, "minor": 20, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "windows-vs2017",
+      "displayName": "Windows / Visual Studio 2017",
+      "generator": "Visual Studio 15 2017",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/vs2017"
+    },
+    {
+      "name": "windows-vs2022",
+      "displayName": "Windows / Visual Studio 2022",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/vs2022"
+    },
+    {
+      "name": "linux-gcc9",
+      "displayName": "Linux / GCC 9",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/gcc9",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "windows-vs2017", "configurePreset": "windows-vs2017", "configuration": "Release" },
+    { "name": "windows-vs2022", "configurePreset": "windows-vs2022", "configuration": "Release" },
+    { "name": "linux-gcc9", "configurePreset": "linux-gcc9" }
+  ]
+}
+

@@ -1,0 +1,293 @@
+#include <cmath>
+#include <iostream>
+#include <random>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "sph/sph.hpp"
+
+namespace test {
+
+struct Case {
+    const char* name;
+    void (*fn)();
+};
+
+inline std::vector<Case>& registry() {
+    static std::vector<Case> cases;
+    return cases;
+}
+
+struct Registrar {
+    Registrar(const char* name, void (*fn)()) { registry().push_back(Case{name, fn}); }
+};
+
+inline int& failures() {
+    static int value = 0;
+    return value;
+}
+
+inline int& checks() {
+    static int value = 0;
+    return value;
+}
+
+} // namespace test
+
+#define TEST(name)                                                     \
+    static void name();                                                \
+    static ::test::Registrar registrar_##name(#name, &name);           \
+    static void name()
+
+#define CHECK(cond)                                                    \
+    do {                                                               \
+        ++::test::checks();                                            \
+        if (!(cond)) {                                                 \
+            std::cerr << __FILE__ << ':' << __LINE__                    \
+                      << " CHECK failed: " #cond "\n";                  \
+            ++::test::failures();                                      \
+        }                                                              \
+    } while (0)
+
+#define CHECK_NEAR(a, b, tol)                                           \
+    do {                                                               \
+        ++::test::checks();                                            \
+        const double va_ = (a);                                        \
+        const double vb_ = (b);                                        \
+        if (std::abs(va_ - vb_) > (tol)) {                              \
+            std::cerr << __FILE__ << ':' << __LINE__                    \
+                      << " CHECK_NEAR failed: " << va_ << " vs " << vb_ \
+                      << " (tol " << (tol) << ")\n";                    \
+            ++::test::failures();                                      \
+        }                                                              \
+    } while (0)
+
+namespace {
+
+using B = sph::backend::SerialBackend;
+using sph::Index;
+using sph::Real;
+using sph::Size;
+using sph::Vec3;
+
+constexpr Real pi = Real(3.14159265358979323846264338327950288);
+
+template <int Dim>
+Real integrate_kernel(const sph::math::CubicSpline& kernel) {
+    const Real radius = kernel.support_radius();
+    const int samples = 40000;
+    const Real dr = radius / Real(samples);
+    Real total = Real(0);
+    for (int i = 0; i < samples; ++i) {
+        const Real r = (Real(i) + Real(0.5)) * dr;
+        const Real w = kernel.value(r);
+        if (Dim == 1) total += Real(2) * w * dr;
+        if (Dim == 2) total += Real(2) * pi * r * w * dr;
+        if (Dim == 3) total += Real(4) * pi * r * r * w * dr;
+    }
+    return total;
+}
+
+TEST(kernel_normalization) {
+    const Real h = Real(0.1);
+    CHECK_NEAR(integrate_kernel<1>(sph::math::CubicSpline(h, 1)), Real(1), Real(1e-3));
+    CHECK_NEAR(integrate_kernel<2>(sph::math::CubicSpline(h, 2)), Real(1), Real(1e-3));
+    CHECK_NEAR(integrate_kernel<3>(sph::math::CubicSpline(h, 3)), Real(1), Real(1e-3));
+}
+
+TEST(kernel_derivative_matches_finite_difference) {
+    const Real h = Real(0.1);
+    const sph::math::CubicSpline kernel(h, 3);
+    const Real points[] = {Real(0.4) * h, Real(1.3) * h, Real(1.7) * h};
+    const Real eps = Real(1e-7);
+    for (Real r : points) {
+        const Real fd = (kernel.value(r + eps) - kernel.value(r - eps)) / (Real(2) * eps);
+        CHECK_NEAR(kernel.derivative(r), fd, Real(1e-4));
+    }
+}
+
+TEST(cell_list_matches_brute_force) {
+    const Size n = 400;
+    const Real support = Real(0.15);
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0), sph::Vec3i(1, 1, 0));
+
+    typename B::View<Vec3> pos = B::make_view<Vec3>(n);
+    std::mt19937 rng(12345);
+    std::uniform_real_distribution<Real> uniform(Real(0), Real(1));
+    for (Size i = 0; i < n; ++i) pos[i] = Vec3(uniform(rng), uniform(rng), Real(0));
+
+    sph::neighbor::CellList<B> cells;
+    cells.build(pos, n, domain, support);
+
+    typename B::View<Index> counts = B::make_view<Index>(n);
+    B::fill(counts, Index(0));
+
+    const auto cells_copy = cells;
+    const auto pos_copy = pos;
+    const auto counts_copy = counts;
+    B::for_each(n, [=](Size i) {
+        Index count = 0;
+        cells_copy.for_neighbors(i, pos_copy(i), [&](Index j) {
+            const Vec3 r = domain.minimum_image(pos_copy(i) - pos_copy(Size(j)));
+            if (sph::norm(r) < support) ++count;
+        });
+        counts_copy(i) = count;
+    });
+
+    for (Size i = 0; i < n; ++i) {
+        Index expected = 0;
+        for (Size j = 0; j < n; ++j) {
+            if (i == j) continue;
+            const Vec3 r = domain.minimum_image(pos[i] - pos[j]);
+            if (sph::norm(r) < support) ++expected;
+        }
+        CHECK(counts[i] == expected);
+    }
+}
+
+TEST(lattice_density_is_close_to_rest_density) {
+    const Real dx = Real(0.01);
+    const Real h = Real(2) * dx;
+    const Real rho0 = Real(1000);
+    const sph::math::CubicSpline kernel(h, 2);
+    const Real mass = rho0 * dx * dx;
+
+    Real rho = Real(0);
+    for (int j = -12; j <= 12; ++j) {
+        for (int i = -12; i <= 12; ++i) {
+            const Vec3 p(Real(i) * dx, Real(j) * dx, Real(0));
+            rho += mass * kernel.value(sph::norm(p));
+        }
+    }
+    CHECK_NEAR(rho, rho0, Real(0.05) * rho0);
+}
+
+TEST(eos_is_monotone_and_zero_at_rest) {
+    const Real rho0 = Real(1000);
+    const Real c0 = Real(20);
+    const Real gamma = Real(7);
+
+    CHECK_NEAR(sph::physics::tait_pressure(rho0, rho0, c0, gamma), Real(0), Real(1e-12));
+    CHECK(sph::physics::tait_pressure(Real(1.1) * rho0, rho0, c0, gamma) > Real(0));
+    CHECK(sph::physics::tait_pressure(Real(0.9) * rho0, rho0, c0, gamma) == Real(0));
+    CHECK(sph::physics::boundary_pressure(Real(1.1) * rho0, rho0, c0) > Real(0));
+}
+
+TEST(config_parses_values) {
+    std::istringstream in(
+        "h = 0.05\n"
+        "gravity = 0 -9.81 0\n"
+        "periodic = 1 0 1\n"
+        "flag = true\n"
+        "[solver]\n"
+        "alpha = 0.2\n");
+    const sph::io::Config cfg = sph::io::Config::parse(in);
+
+    CHECK_NEAR(cfg.real("h", Real(0)), Real(0.05), Real(1e-15));
+    const Vec3 g = cfg.vec3("gravity", Vec3());
+    CHECK_NEAR(g.x, Real(0), Real(1e-15));
+    CHECK_NEAR(g.y, Real(-9.81), Real(1e-15));
+    const sph::Vec3i periodic = cfg.vec3i("periodic", sph::Vec3i());
+    CHECK(periodic.x == 1);
+    CHECK(periodic.y == 0);
+    CHECK(periodic.z == 1);
+    CHECK(cfg.boolean("flag", false));
+    CHECK_NEAR(cfg.real("solver.alpha", Real(0)), Real(0.2), Real(1e-15));
+}
+
+TEST(scene_builds_in_1d_and_3d) {
+    {
+        std::istringstream in(
+            "dimension = 1\n"
+            "spacing = 0.02\n"
+            "h = 0.04\n"
+            "domain_min = 0 0 0\n"
+            "domain_max = 0.4 0 0\n"
+            "fluid_min = 0.1 0 0\n"
+            "fluid_max = 0.28 0 0\n"
+            "boundary_layers = 2\n");
+        const sph::io::Config cfg = sph::io::Config::parse(in);
+        const auto scene = sph::sim::make_dam_break<B>(cfg);
+        CHECK(scene.particles.size() > 0);
+    }
+    {
+        std::istringstream in(
+            "dimension = 3\n"
+            "spacing = 0.02\n"
+            "h = 0.04\n"
+            "domain_min = 0 0 0\n"
+            "domain_max = 0.2 0.2 0.2\n"
+            "fluid_min = 0.06 0.06 0.06\n"
+            "fluid_max = 0.14 0.14 0.14\n"
+            "boundary_layers = 2\n");
+        const sph::io::Config cfg = sph::io::Config::parse(in);
+        const auto scene = sph::sim::make_dam_break<B>(cfg);
+        CHECK(scene.particles.size() > 0);
+    }
+}
+TEST(dam_break_smoke_test) {
+    std::istringstream in(
+        "dimension = 2\n"
+        "spacing = 0.02\n"
+        "h = 0.04\n"
+        "rho0 = 1000\n"
+        "c0 = 10\n"
+        "gamma = 7\n"
+        "alpha = 0.1\n"
+        "restitution = 0.3\n"
+        "domain_min = 0 0 0\n"
+        "domain_max = 0.2 0.2 0\n"
+        "periodic = 0 0 0\n"
+        "gravity = 0 -9.81 0\n"
+        "fluid_min = 0.06 0.06 0\n"
+        "fluid_max = 0.12 0.14 0\n"
+        "boundary_layers = 2\n");
+    const sph::io::Config cfg = sph::io::Config::parse(in);
+    auto scene = sph::sim::make_dam_break<B>(cfg);
+
+    CHECK(scene.particles.size() > 0);
+
+    sph::physics::SphSolver<B> solver(scene.domain, scene.params);
+    solver.particles() = scene.particles;
+
+    for (int step = 0; step < 25; ++step) solver.step(Real(1e-4));
+
+    auto pos_view = solver.particles().position;
+    auto vel_view = solver.particles().velocity;
+    auto rho_view = solver.particles().density;
+    sph::backend::HostBuffer<B, Vec3> pos(pos_view, false);
+    sph::backend::HostBuffer<B, Vec3> vel(vel_view, false);
+    sph::backend::HostBuffer<B, Real> rho(rho_view, false);
+
+    for (Size i = 0; i < scene.particles.size(); ++i) {
+        const Vec3 p = pos[i];
+        const Vec3 v = vel[i];
+        CHECK(std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z));
+        CHECK(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z));
+        CHECK(std::isfinite(rho[i]));
+        CHECK(rho[i] > Real(0));
+        CHECK(p.x >= Real(-1e-9) && p.x <= Real(0.2) + Real(1e-9));
+        CHECK(p.y >= Real(-1e-9) && p.y <= Real(0.2) + Real(1e-9));
+    }
+}
+
+} // namespace
+
+int main() {
+    for (const auto& test_case : test::registry()) {
+        const int before = test::failures();
+        std::cout << "[ RUN      ] " << test_case.name << '\n';
+        test_case.fn();
+        if (test::failures() == before) {
+            std::cout << "[       OK ] " << test_case.name << '\n';
+        } else {
+            std::cout << "[  FAILED  ] " << test_case.name << '\n';
+        }
+    }
+
+    std::cout << "\n" << (test::checks() - test::failures()) << "/" << test::checks()
+              << " checks passed, " << test::failures() << " failure(s)\n";
+    return test::failures() == 0 ? 0 : 1;
+}
+

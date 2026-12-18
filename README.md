@@ -1,15 +1,350 @@
 # Large-Parallel-SPH
-这是一个我自己出于兴趣设计的无网格求解器，我计划采用Kokkos框架与C/C++语言从头开始设计一个可以利用GPU加速的多学科CFD求解器。
-## 求解器技术栈
-该求解器借助了如下项目完成设计。
-| 类别         | 技术选择         | 选择理由                                                               |
-|--------------|------------------|------------------------------------------------------------------------|
-| 核心语言     | C++20/23         | 提供高性能、强类型系统和现代编程特性（概念、协程、范围）               |
-| 分布式并行   | MPI-3.1+         | 工业标准，支持大规模集群计算                                           |
-| 性能可移植层 | Kokkos 4.0+      | 统一 CPU/GPU 代码，支持 NVIDIA CUDA、AMD HIP、Intel SYCL 等后端        |
-| 多学科耦合   | preCICE 2.5+     | 成熟的开源耦合库，支持多种耦合方案和数据映射方法                       |
-| 构建系统     | CMake 3.20+      | 跨平台构建，支持现代 C++ 特性和第三方库集成                            |
-| 后处理输出   | VTK 9.0+         | 标准科学可视化格式，支持并行 I/O                                       |
-| 单元测试     | Google Test      | 广泛使用的 C++ 测试框架                                                |
-| 文档生成     | Doxygen + Sphinx | 自动生成 API 文档和用户手册                                            |
-| 负载平衡     | Zoltan 3.8+      | 提供高效的域分解和动态负载平衡算法                                     |
+
+一个无网格、粒子型、面向多物理场 CFD 的 SPH 求解器。目标是：**轻量、模块化、可移植**，同一套算法代码可以在 Serial、Kokkos（CPU/GPU）以及后续的 MPI 域分解上运行。
+
+当前状态：**Milestone 1（串行 CPU 垂直切片）**，包含 1D/2D/3D 弱可压缩 SPH（WCSPH）、动态边界粒子、均匀网格邻域搜索、VTK 输出和测试。
+
+## 技术栈
+
+| 类别 | 技术选择 | 说明 |
+|------|----------|------|
+| 核心语言 | C++14 | Windows VS2017 / Linux GCC 9 基线 |
+| 性能可移植层 | Kokkos 4.0+（可选） | 统一 CPU/GPU 后端；核心不依赖 Kokkos |
+| 分布式并行 | MPI-3.1+（规划） | 大规模集群计算 |
+| 多学科耦合 | preCICE 2.5+（规划） | 多物理场耦合与数据映射 |
+| 构建系统 | CMake 3.20+ | 跨平台构建 |
+| 后处理 | VTK / ParaView | 输出 legacy ASCII VTK |
+| 测试 | 内置轻量测试 | 无外部依赖，可后续切换 Google Test |
+| 负载平衡 | Zoltan 3.8+（规划） | 动态域分解 |
+
+## 1. 程序架构
+
+### 分层
+
+```
+              ┌────────────────────────────┐
+              │        sph-sim (CLI)       │
+              │   配置 → 场景 → 时间循环    │
+              └─────────────┬──────────────┘
+                            │
+        ┌───────────────────┼───────────────────┐
+        │                   │                   │
+ ┌──────▼──────┐    ┌───────▼───────┐    ┌──────▼──────┐
+ │  sim/scene  │    │  physics/SPH  │    │   io/VTK    │
+ │ 装配与运行   │    │ 密度/压力/加速度│    │  配置/输出   │
+ └──────┬──────┘    └───────┬───────┘    └──────┬──────┘
+        │                   │                   │
+        │           ┌───────▼───────┐           │
+        │           │ neighbor/cell │           │
+        │           │ 网格 + 计数排序 │           │
+        │           └───────┬───────┘           │
+        │                   │                   │
+        └───────────────────┼───────────────────┘
+                            │
+                    ┌───────▼────────┐
+                    │ backend 契约    │
+                    │ Serial | Kokkos │
+                    └────────────────┘
+```
+
+### 目录
+
+| 目录 | 职责 |
+|------|------|
+| `include/sph/core` | 基础类型、`Vec3`、计算域、可移植宏 |
+| `include/sph/backend` | 后端契约：视图、循环、归约、原子操作、主机/设备拷贝 |
+| `include/sph/math` | 核函数及其梯度 |
+| `include/sph/data` | 粒子 SoA 容器 |
+| `include/sph/neighbor` | 均匀网格单元表 + 计数排序 |
+| `include/sph/physics` | 状态方程、WCSPH 密度/压力/加速度 |
+| `include/sph/io` | 配置解析、VTK 输出、目录创建 |
+| `include/sph/sim` | 场景生成、时间循环 |
+| `src/main.cpp` | CLI 入口 |
+| `tests/test_main.cpp` | 单元与集成测试 |
+| `examples/dam_break.cfg` | 2D 溃坝示例配置 |
+
+### Backend 契约
+
+算法代码只依赖 `Backend` 的静态接口，不直接写 `for` 或 `Kokkos::parallel_for`：
+
+```cpp
+struct Backend {
+    template <class T> using View;       // 设备端拥有型一维视图
+    template <class T> using HostView;   // 主机端镜像
+
+    static void resize(View<T>&, Size);
+    static void fill(View<T>&, const T&);
+
+    static HostView<T> make_host(Size);
+    static void copy_to_host(HostView<T>&, const View<T>&);
+    static void copy_from_host(View<T>&, const HostView<T>&);
+
+    template <class F> static void for_each(Size n, const F&);
+    template <class T, class F> static T sum(Size n, const F&);
+    template <class T, class F> static T max(Size n, const F&);
+    template <class T> static T atomic_fetch_add(const View<T>&, Size, const T&);
+};
+```
+
+- `SerialBackend`：`View<T>` 是带引用语义的 `std::vector` 句柄，循环是普通 `for`。
+- `KokkosBackend`：`View<T>` 映射为 `Kokkos::View`，循环、归约和原子操作映射到 Kokkos。
+- 主机与设备之间的数据交换统一通过 RAII 的 `HostBuffer` 完成：构造时拷入，析构时按需拷回。
+
+### 数据流
+
+1. `io::Config` 解析输入文件。
+2. `sim::make_dam_break` 生成流体粒子和边界粒子，并填充 `ParticleSet`。
+3. `physics::SphSolver::step` 依次执行：
+   - 重建邻域表
+   - 计算密度
+   - 计算压力
+   - 计算加速度
+   - 时间积分
+   - 计算域夹紧
+4. `io::write_vtk` 把当前粒子状态写成 VTK 帧。
+
+## 2. 输入文件格式
+
+输入文件是轻量 INI 风格文本：
+
+```ini
+# 以 # 或 // 开始的内容是注释
+dimension = 2
+spacing   = 0.01
+h         = 0.02
+
+domain_min = 0 0 0
+domain_max = 1.0 0.5 0
+periodic   = 0 0 0
+gravity    = 0 -9.81 0
+
+[fluid]
+min = 0.05 0.05 0
+max = 0.35 0.45 0
+```
+
+规则：
+
+- 每行一个 `key = value`。
+- `[section]` 会给后续键加上前缀，例如 `[fluid] min = ...` 等价于 `fluid.min = ...`。
+- 向量用空格分隔：`x y z`；允许只写 1 或 2 个分量，未写的分量保持默认值。
+- 布尔值支持 `true/false`、`1/0`、`yes/no`、`on/off`。
+- 当前 CLI 的 `run` 命令固定生成溃坝场景；`scene` 选择将在后续版本加入。
+
+### 参数表
+
+| 键 | 类型 | 默认值 | 说明 |
+|----|------|--------|------|
+| `dimension` | int | `2` | 维度：1、2、3 |
+| `spacing` | real | `0.02` | 粒子间距；同时决定粒子质量 `m = rho0 * spacing^dimension` |
+| `h` | real | `2 * spacing` | 光滑长度；核支撑半径为 `2h` |
+| `rho0` | real | `1000` | 静止密度 |
+| `domain_min` | vec3 | `0 0 0` | 计算域下界 |
+| `domain_max` | vec3 | `1 0.5 0` | 计算域上界；2D 时 z 方向长度为 0 |
+| `periodic` | vec3i | `0 0 0` | 每个轴是否周期：`1` 周期，`0` 壁面 |
+| `boundary_layers` | int | `2` | 边界粒子层数；壁厚为 `boundary_layers * spacing` |
+| `fluid_min` | vec3 | 距壁面 `(layers+1)*spacing` | 初始流体块下界 |
+| `fluid_max` | vec3 | 计算域的 40% × 80% | 初始流体块上界 |
+| `c0` | real | `20` | 数值声速；越大越不可压，但允许的时间步越小 |
+| `gamma` | real | `7` | Tait 状态方程指数 |
+| `alpha` | real | `0.1` | Monaghan 人工粘性系数 |
+| `restitution` | real | `0.3` | 粒子撞到计算域边界时的恢复系数 |
+| `cfl` | real | `0.25` | CFL 系数 |
+| `gravity` | vec3 | `0 -9.81 0` | 体积力加速度 |
+| `steps` | int | `500` | 时间步数 |
+| `dt` | real | `0` | 时间步长；`<= 0` 表示自动 |
+| `dt_max` | real | `1e-4` | 自动时间步的上限 |
+| `output_interval` | int | `50` | 每隔多少步输出一帧；`0` 表示不输出 |
+| `output_dir` | string | `out` | 输出目录 |
+
+### 示例
+
+完整示例见 [`examples/dam_break.cfg`](examples/dam_break.cfg)：
+
+```ini
+dimension        = 2
+spacing          = 0.01
+h                = 0.02
+rho0             = 1000
+c0               = 20
+gamma            = 7
+alpha            = 0.1
+restitution      = 0.3
+cfl              = 0.25
+
+domain_min       = 0 0 0
+domain_max       = 1.0 0.5 0
+periodic         = 0 0 0
+gravity          = 0 -9.81 0
+
+fluid_min        = 0.05 0.05 0
+fluid_max        = 0.35 0.45 0
+boundary_layers  = 3
+
+steps            = 500
+dt               = 0
+dt_max           = 0.0001
+output_interval  = 50
+output_dir       = out
+```
+
+## 3. 如何计算
+
+### 构建
+
+Windows（Visual Studio 2017）：
+
+```bat
+cmake --preset windows-vs2017
+cmake --build --preset windows-vs2017
+```
+
+Linux（GCC 9）：
+
+```bash
+cmake --preset linux-gcc9
+cmake --build --preset linux-gcc9
+```
+
+也可以手动配置：
+
+```bash
+cmake -S . -B build
+cmake --build build --config Release
+```
+
+### 运行
+
+使用 preset 构建后：
+
+```bash
+# Windows / VS2017
+build/vs2017/Release/sph-sim.exe run examples/dam_break.cfg
+build/vs2017/Release/sph-sim.exe info
+
+# Linux / GCC 9
+./build/gcc9/sph-sim run examples/dam_break.cfg
+./build/gcc9/sph-sim info
+```
+
+手动 `-B build` 时：Windows 多配置生成器在 `build/Release/sph-sim.exe` 或 `build/Debug/sph-sim.exe`；Linux Makefiles 在 `build/sph-sim`。`--help` 可查看全部命令。
+
+### 数值方法
+
+当前实现是弱可压缩 SPH（WCSPH）：
+
+1. **邻域搜索**：单元边长等于核支撑半径 `2h`，每步用原子计数 + 前缀和 + 散射排序重建单元表。
+2. **密度求和**：
+
+   `ρ_i = Σ_j m_j W_ij`
+
+3. **状态方程**（Tait）：
+
+   `p = B((ρ/ρ0)^γ − 1)`，`B = ρ0 c0² / γ`，压力下限为 0。
+
+4. **动量方程**：
+
+   `dv_i/dt = g − Σ_j m_j (p_i/ρ_i² + p_j/ρ_j² + Π_ij) ∇W_ij`
+
+   其中 `Π_ij` 是 Monaghan 人工粘性，只在粒子相互接近时生效。
+
+5. **时间推进**：半隐式 Euler。
+
+   `v ← v + a dt`，`x ← x + v dt`
+
+6. **自适应时间步**：
+
+   `dt = min(dt_max, cfl·h/(c0 + v_max), cfl·√(h/a_max))`
+
+7. **边界**：动态边界粒子（固定速度，参与密度和压力计算），外加计算域夹紧作为安全网。
+
+### 参数建议
+
+- 分辨率：`spacing` 越小越精细，粒子数按 `1/spacing^dimension` 增长。
+- 光滑长度：通常 `h ≈ 2 * spacing`。
+- 稳定性：先保持 `c0 = 10~20`、`cfl = 0.25`、`dt_max = 1e-4`，再根据问题调整。
+- `c0` 增大 → 更接近不可压，但时间步更小。
+- 若出现粒子飞散或 NaN，优先减小 `dt_max`、增大 `alpha`，或检查初始流体块是否与边界层重叠。
+
+## 4. 如何后处理
+
+### 输出文件
+
+每次输出生成一帧：
+
+```
+out/particles_000000.vtk
+out/particles_000050.vtk
+out/particles_000100.vtk
+...
+```
+
+格式为 legacy ASCII VTK `POLYDATA`，每个粒子是一个顶点单元。包含字段：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `density` | scalar | 粒子密度 |
+| `pressure` | scalar | 粒子压力 |
+| `velocity` | vector | 粒子速度 |
+| `material` | scalar | `0` 流体，`1` 边界 |
+
+### ParaView
+
+1. `File → Open`，选择一个或多个 `particles_*.vtk`。
+2. 点击 `Apply`。
+3. 在着色下拉框中选择 `density` 或 `pressure` 查看场分布。
+4. 添加 `Filters → Glyph`，`Vectors` 选择 `velocity`，可显示速度箭头。
+5. 添加 `Filters → Threshold`，对 `material` 做筛选：
+   - `material == 0`：只看流体
+   - `material == 1`：只看边界粒子
+6. 使用时间控制条播放动画。
+
+### 其他工具
+
+VTK 文件可以被以下工具直接读取：
+
+- ParaView / VisIt
+- Python：`vtk`、`meshio`、`pyvista`
+- MATLAB / Octave 的 VTK 读取脚本
+
+例如使用 `pyvista`：
+
+```python
+import pyvista as pv
+
+frame = pv.read("out/particles_000100.vtk")
+frame.plot(scalars="density", cmap="viridis")
+```
+
+## 测试
+
+```bash
+# Windows / VS2017 preset
+ctest --test-dir build/vs2017 -C Release --output-on-failure
+
+# Linux / GCC 9 preset
+ctest --test-dir build/gcc9 --output-on-failure
+```
+
+也可以直接运行可执行文件：Windows 为 `build/vs2017/Release/sph-tests.exe`，Linux 为 `build/gcc9/sph-tests`。
+
+当前覆盖：核函数归一化与导数、邻域表与暴力搜索一致性、晶格密度、EOS、配置解析、1D/3D 场景构建、2D 溃坝短时稳定性。
+
+## 工具链
+
+- Windows：Visual Studio 2017（x64，`Visual Studio 15 2017`）
+- Linux：GCC 9（C++14）
+- 核心只需要 C++14；Kokkos 4 需要 C++17。若在 VS2017 上启用 Kokkos，可考虑仍支持 C++14 的 Kokkos 3.7，或升级 Windows 编译器。
+
+## 路线图
+
+| 里程碑 | 内容 |
+|--------|------|
+| M1 | 串行 CPU：核函数、邻域表、WCSPH、VTK、配置、测试 |
+| M2 | Kokkos 后端：CPU/CUDA/HIP/SYCL |
+| M3 | 时间积分升级、边界与稳定性改进 |
+| M4 | MPI + Zoltan 域分解与粒子迁移 |
+| M5 | preCICE 多学科耦合与更多物理模块 |
+
+更详细的设计说明见 [`docs/design.md`](docs/design.md)。
+
