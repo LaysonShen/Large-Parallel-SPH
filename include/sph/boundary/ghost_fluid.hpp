@@ -65,5 +65,23 @@ SPH_HD inline GhostState mirror_state(const Vec3& position,
     return ghost;
 }
 
+// True when a particle lies on an active domain face.  Used to let a
+// ghost-fluid wall treatment replace only the planar domain boundary while
+// keeping obstacle boundary particles.
+SPH_HD inline bool on_domain_face(const Vec3& position, const Domain& domain,
+                                 int dimension, Real tolerance) {
+    for (int axis = 0; axis < dimension; ++axis) {
+        if (domain.is_periodic(axis)) continue;
+        const Real value = component(position, axis);
+        const Real lower = component(domain.lower, axis) - value;
+        const Real upper = component(domain.upper, axis) - value;
+        if ((lower > -tolerance && lower < tolerance) ||
+            (upper > -tolerance && upper < tolerance)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace boundary
 } // namespace sph

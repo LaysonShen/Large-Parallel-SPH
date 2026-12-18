@@ -2030,6 +2030,51 @@ void test_ghost_fluid_boundary() {
     const Real ratio = ghost_acceleration.x / wall_acceleration.x;
     check(ratio > Real(0.05) && ratio < Real(20),
           "ghost-fluid and dynamic-wall accelerations are the same order");
+
+    auto build_particles = [](bool with_wall) {
+        sph::ParticleSet<B> particles;
+        particles.resize(with_wall ? 10 : 1);
+        particles.position[0] = sph::Vec3(Real(0.05), Real(0.5), Real(0));
+        particles.mass[0] = Real(10);
+        particles.density[0] = Real(1000);
+        particles.material[0] = sph::material_fluid;
+        if (with_wall) {
+            for (int k = -4; k <= 4; ++k) {
+                const sph::Size index = static_cast<sph::Size>(k + 5);
+                particles.position[index] = sph::Vec3(
+                    Real(0), Real(0.5) + Real(0.05) * static_cast<Real>(k),
+                    Real(0));
+                particles.mass[index] = Real(10);
+                particles.density[index] = Real(1000);
+                particles.material[index] = sph::material_boundary;
+            }
+        }
+        return particles;
+    };
+
+    sph::physics::SphSolver<B>::Params wall_params;
+    wall_params.dimension = 2;
+    wall_params.h = Real(0.2);
+    wall_params.rho0 = Real(100);
+    wall_params.c0 = Real(1);
+    wall_params.gravity = sph::Vec3();
+    wall_params.ghost_fluid_boundary = true;
+    sph::physics::SphSolver<B> ghost_solver(domain, wall_params);
+    ghost_solver.particles() = build_particles(false);
+    ghost_solver.reset_density();
+    ghost_solver.step(Real(1e-5));
+    check(finite(ghost_solver.particles().velocity[0]) &&
+              ghost_solver.particles().velocity[0].x > Real(0),
+          "ghost-fluid solver pushes a fluid particle away from the wall");
+
+    wall_params.ghost_fluid_boundary = false;
+    sph::physics::SphSolver<B> dynamic_solver(domain, wall_params);
+    dynamic_solver.particles() = build_particles(true);
+    dynamic_solver.reset_density();
+    dynamic_solver.step(Real(1e-5));
+    check(finite(dynamic_solver.particles().velocity[0]) &&
+              dynamic_solver.particles().velocity[0].x > Real(0),
+          "dynamic boundary solver pushes a fluid particle away from the wall");
 }
 
 int main() {

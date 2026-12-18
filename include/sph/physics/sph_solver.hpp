@@ -6,6 +6,7 @@
 
 #include "sph/backend/host_buffer.hpp"
 #include "sph/boundary/boundary_conditions.hpp"
+#include "sph/boundary/ghost_fluid.hpp"
 #include "sph/boundary/wall_function.hpp"
 #include "sph/core/domain.hpp"
 #include "sph/core/macros.hpp"
@@ -80,6 +81,7 @@ public:
         linalg::SolverKind implicit_viscosity_solver;
         linalg::PreconditionerKind implicit_viscosity_preconditioner;
         linalg::SolverOptions implicit_viscosity_options;
+        bool ghost_fluid_boundary;
         bool dg_density_filter;
         Real dg_filter_strength;
         int dg_cells_x;
@@ -113,7 +115,8 @@ public:
               implicit_viscosity_solver(linalg::SolverKind::BiCGSTAB),
               implicit_viscosity_preconditioner(
                   linalg::PreconditionerKind::IluZero),
-              implicit_viscosity_options(), dg_density_filter(false),
+              implicit_viscosity_options(), ghost_fluid_boundary(false),
+              dg_density_filter(false),
               dg_filter_strength(Real(0.5)), dg_cells_x(8), dg_cells_y(8),
               dg_velocity(), implicit_pressure(false),
               implicit_pressure_solver(linalg::SolverKind::BiCGSTAB),
@@ -279,6 +282,7 @@ private:
         const Domain domain = domain_;
         const Real h = params_.h;
         const int dimension = params_.dimension;
+        const bool ghost_fluid = params_.ghost_fluid_boundary;
 
         Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
             const math::CubicSpline kernel(h, dimension);
@@ -291,12 +295,35 @@ private:
                     material(jj) == material_boundary) {
                     return;
                 }
+                if (ghost_fluid && material(jj) == material_boundary &&
+                    boundary::on_domain_face(pos(jj), domain, dimension,
+                                             Real(1e-6) * h)) {
+                    return;
+                }
                 const Vec3 r = domain.minimum_image(pi - pos(jj));
                 const Real rn = norm(r);
                 if (rn < kernel.support_radius()) {
                     rho += mass(jj) * kernel.value(rn);
                 }
             });
+            if (ghost_fluid && material(i) == material_fluid) {
+                for (int axis = 0; axis < dimension; ++axis) {
+                    if (domain.is_periodic(axis)) continue;
+                    for (int side = 0; side < 2; ++side) {
+                        const bool upper = side == 1;
+                        const Real wall = boundary::component(
+                            upper ? domain.upper : domain.lower, axis);
+                        const Real inward = upper ? Real(-1) : Real(1);
+                        const Real distance =
+                            (boundary::component(pi, axis) - wall) * inward;
+                        if (distance <= Real(1e-12) ||
+                            Real(2) * distance >= kernel.support_radius()) {
+                            continue;
+                        }
+                        rho += mass(i) * kernel.value(Real(2) * distance);
+                    }
+                }
+            }
             density(i) = rho;
         });
     }
@@ -317,6 +344,7 @@ private:
         const Real delta = params_.density_diffusion;
         const Real rho_floor = params_.rho0 * Real(1e-6);
         const int dimension = params_.dimension;
+        const bool ghost_fluid = params_.ghost_fluid_boundary;
 
         Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
             if (material(i) == material_boundary) return;
@@ -328,6 +356,11 @@ private:
 
             cells.for_neighbors(i, pi, [&](Index j) {
                 const Size jj = Size(j);
+                if (ghost_fluid && material(jj) == material_boundary &&
+                    boundary::on_domain_face(pos(jj), domain, dimension,
+                                             Real(1e-6) * h)) {
+                    return;
+                }
                 const Vec3 r = domain.minimum_image(pi - pos(jj));
                 const Real rn = norm(r);
                 if (rn > Real(1e-12) && rn < kernel.support_radius()) {
@@ -338,6 +371,34 @@ private:
                         delta);
                 }
             });
+            if (ghost_fluid && material(i) == material_fluid) {
+                for (int axis = 0; axis < dimension; ++axis) {
+                    if (domain.is_periodic(axis)) continue;
+                    for (int side = 0; side < 2; ++side) {
+                        const bool upper = side == 1;
+                        const Real wall = boundary::component(
+                            upper ? domain.upper : domain.lower, axis);
+                        const Real inward = upper ? Real(-1) : Real(1);
+                        const Real distance =
+                            (boundary::component(pi, axis) - wall) * inward;
+                        if (distance <= Real(1e-12) ||
+                            Real(2) * distance >= kernel.support_radius()) {
+                            continue;
+                        }
+                        const boundary::GhostState ghost =
+                            boundary::mirror_state(
+                                pi, vi, density(i), Real(0), mass(i), domain,
+                                axis, upper,
+                                boundary::GhostVelocityModel::NoSlip);
+                        const Vec3 r = pi - ghost.position;
+                        const Vec3 grad = kernel.gradient(r);
+                        rate += ghost.mass * dot(vi - ghost.velocity, grad);
+                        rate += math::density_diffusion_pair(
+                            density(i), ghost.density, ghost.mass, r, grad,
+                            h, c0, delta);
+                    }
+                }
+            }
 
             Real rho = density(i) + dt * rate;
             if (rho < rho_floor) rho = rho_floor;
@@ -399,6 +460,9 @@ private:
             params_.implicit_viscosity ? Real(0) : molecular_viscosity;
         const math::ViscosityScheme viscosity_scheme = params_.viscosity_scheme;
         const bool mls_correction = params_.mls_correction;
+        const bool ghost_fluid = params_.ghost_fluid_boundary;
+        const boundary::BoundaryConditions boundaries =
+            boundary_conditions_;
         const turbulence::SmagorinskyModel les_model = params_.les_model;
         const turbulence::WaleModel wale_model = params_.wale_model;
         const turbulence::DynamicSmagorinskyModel dynamic_model =
@@ -568,6 +632,11 @@ private:
 
             cells.for_neighbors(i, pi, [&](Index j) {
                 const Size jj = Size(j);
+                if (ghost_fluid && material(jj) == material_boundary &&
+                    boundary::on_domain_face(pos(jj), domain, dimension,
+                                             Real(1e-6) * h)) {
+                    return;
+                }
                 const Vec3 r = domain.minimum_image(pi - pos(jj));
                 const Real rn = norm(r);
                 if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
@@ -634,6 +703,86 @@ private:
                     }
                 }
             });
+
+            if (ghost_fluid && material(i) == material_fluid) {
+                for (int axis = 0; axis < dimension; ++axis) {
+                    if (domain.is_periodic(axis)) continue;
+                    for (int side = 0; side < 2; ++side) {
+                        const bool upper = side == 1;
+                        const Real wall = boundary::component(
+                            upper ? domain.upper : domain.lower, axis);
+                        const Real inward = upper ? Real(-1) : Real(1);
+                        const Real distance =
+                            (boundary::component(pi, axis) - wall) * inward;
+                        if (distance <= Real(1e-12) ||
+                            Real(2) * distance >= kernel.support_radius()) {
+                            continue;
+                        }
+                        const boundary::FaceBoundary face =
+                            boundaries.face(axis, upper);
+                        const boundary::GhostVelocityModel model =
+                            face.kind == boundary::BoundaryKind::SlipWall
+                                ? boundary::GhostVelocityModel::FreeSlip
+                                : boundary::GhostVelocityModel::NoSlip;
+                        const boundary::GhostState ghost =
+                            boundary::mirror_state(
+                                pi, vi, rhoi, pi_p, mass(i), domain, axis,
+                                upper, model);
+                        const Vec3 r = pi - ghost.position;
+                        const Real rn = norm(r);
+                        if (rn <= Real(1e-12) ||
+                            rn >= kernel.support_radius()) {
+                            continue;
+                        }
+                        const Vec3 raw_grad = kernel.gradient(r);
+                        const Vec3 grad = mls_correction
+                                              ? correction * raw_grad
+                                              : raw_grad;
+                        const Real rhoj = ghost.density > rho_floor
+                                              ? ghost.density
+                                              : rho_floor;
+                        const Real pj = ghost.pressure;
+
+                        Real viscosity = Real(0);
+                        const Vec3 vij = vi - ghost.velocity;
+                        const Real vr = dot(vij, r);
+                        if (vr < Real(0)) {
+                            const Real mu =
+                                h * vr / (rn * rn + Real(0.01) * h * h);
+                            viscosity = -alpha_eff * c0 * mu /
+                                        (Real(0.5) * (rhoi + rhoj));
+                        }
+
+                        Real pressure_term;
+                        if (pressure_scheme ==
+                            math::PressureGradientScheme::Symmetric) {
+                            pressure_term =
+                                pi_p / (rhoi * rhoi) + pj / (rhoj * rhoj);
+                        } else if (pressure_scheme ==
+                                   math::PressureGradientScheme::Monaghan) {
+                            pressure_term = (pi_p + pj) / (rhoi * rhoj);
+                        } else {
+                            const Real vdot = dot(vij, r) / (rn + Real(1e-30));
+                            Real p_star = Real(0.5) * (pi_p + pj) +
+                                          Real(0.25) * (rhoi + rhoj) * c0 *
+                                              vdot;
+                            if (p_star < Real(0)) p_star = Real(0);
+                            pressure_term = Real(2) * p_star / (rhoi * rhoj);
+                        }
+                        a -= grad * (ghost.mass * (pressure_term + viscosity));
+
+                        if (explicit_viscosity > Real(0)) {
+                            const Real mu_i = explicit_viscosity * rhoi;
+                            const Real mu_j = explicit_viscosity * rhoj;
+                            const Real coefficient =
+                                math::viscosity_pair_coefficient(
+                                    viscosity_scheme, r, grad, ghost.mass,
+                                    rhoi, rhoj, mu_i, mu_j, h);
+                            a += (vi - ghost.velocity) * coefficient;
+                        }
+                    }
+                }
+            }
 
             acc(i) = a;
         });
