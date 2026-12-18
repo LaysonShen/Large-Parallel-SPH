@@ -378,6 +378,8 @@ ctest --test-dir build/gcc9 --output-on-failure
 
 ## 路线图
 
+P1 的重点是 **离散格式、矩阵求解、湍流模型**，并以 **NACA0012 二维翼型** 和 **经典圆柱绕流** 作为固定验证门槛。详细任务与验收标准见 [`docs/p1_plan.md`](docs/p1_plan.md)。
+
 | 里程碑 | 内容 |
 |--------|------|
 | M1 | 串行 CPU：核函数、邻域表、WCSPH、VTK、配置、测试 |

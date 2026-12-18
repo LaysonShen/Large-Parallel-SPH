@@ -68,16 +68,19 @@
 |------|------|------|
 | Kokkos 3.7.02 | 已安装、已编译验证 | `.deps/kokkos/install` |
 | CGNS 3.0.5 | 已安装、已编译验证 | `.deps/cgns-3.0/install` |
-| MS-MPI | 源码已克隆；SDK/运行时未安装 | `.deps/msmpi/src` |
+| MS-MPI | SDK 与 Runtime 已安装；`mpiexec -n 2/4` 已验证 | `C:\Program Files\Microsoft MPI` |
 | Open MPI 3.1.6 | 源码已检出；仅适用于 Linux 构建 | `.deps/openmpi-3.1/src` |
 
-MS-MPI 的 NuGet SDK 下载在当前网络环境中超时，因此 Windows MPI 只完成了 CMake 接入，未做真实构建。Linux 的 Open MPI 3.1.6 需要在 Linux/WSL 中编译。
+Windows MS-MPI 已完成真实多进程验证。Linux 的 Open MPI 3.1.6 仍需在 Linux/WSL 中编译验证。
 
 CMake 会自动搜索 `.deps/kokkos/install`、`.deps/cgns-3.0/install`，并在 Windows 上为 MS-MPI 设置 `MSMPI_INC` / `MSMPI_LIB64`（目录存在时）。
 
 ## 下一步
 
-1. 增加更多 rank 与更长物理时间的 MPI 回归，并建立 1 rank 对串行的逐粒子一致性基准。
-2. 在 Linux/WSL 用 Open MPI 3.1.6 验证 MPI 构建。
-3. 完成 MPI 粒子 ghost 交换、迁移和负载平衡。
-4. 三维流动：任意几何导入、入口/出口边界、湍流/多相模型与更多三维验证算例。
+P1 的重点调整为 **离散格式、矩阵求解、湍流模型**，详见 [`p1_plan.md`](p1_plan.md)。
+
+1. P1-A：统一 SPH 空间算子、核函数扩展、时间积分与边界离散。
+2. P1-B：稀疏矩阵、CG/BiCGSTAB/GMRES、预处理与分布式线性代数。
+3. P1-C：LES 先行，随后 RANS；接入湍流统计。
+4. P1-D：NACA0012 二维翼型与经典圆柱绕流作为固定验证门槛。
+5. 并行环境：增加更多 rank 与更长物理时间的 MPI 回归；在 Linux/WSL 用 Open MPI 3.1.6 验证构建。
