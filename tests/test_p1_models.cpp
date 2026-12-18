@@ -532,6 +532,80 @@ void test_boundary_force() {
                     Real(1)) < Real(1e-12),
           "drag coefficient uses the standard normalization");
 }
+void test_euler1d_weno_hllc() {
+    using namespace sph::math;
+    const int cells = 200;
+    const Real length = Real(1);
+    const Real gamma = Real(1.4);
+    auto initialize = [&](Euler1dSolver& solver) {
+        for (int i = 0; i < cells; ++i) {
+            PrimitiveState state;
+            const Real x = (static_cast<Real>(i) + Real(0.5)) * solver.dx();
+            if (x < Real(0.5)) {
+                state.density = Real(1);
+                state.velocity = Real(0);
+                state.pressure = Real(1);
+            } else {
+                state.density = Real(0.125);
+                state.velocity = Real(0);
+                state.pressure = Real(0.1);
+            }
+            solver.set_primitive(i, state);
+        }
+    };
+    auto totals = [&](const Euler1dSolver& solver) {
+        EulerState sum;
+        sum.density = sum.momentum = sum.energy = Real(0);
+        for (int i = 0; i < solver.size(); ++i) {
+            sum.density += solver.state(i).density * solver.dx();
+            sum.momentum += solver.state(i).momentum * solver.dx();
+            sum.energy += solver.state(i).energy * solver.dx();
+        }
+        return sum;
+    };
+    auto maximum_jump = [&](const Euler1dSolver& solver) {
+        Real jump = Real(0);
+        for (int i = 1; i < solver.size(); ++i) {
+            const Real difference =
+                std::fabs(solver.primitive(i).density -
+                          solver.primitive(i - 1).density);
+            jump = std::max(jump, difference);
+        }
+        return jump;
+    };
+
+    Euler1dSolver high_order(cells, length, gamma);
+    Euler1dSolver first_order(cells, length, gamma);
+    initialize(high_order);
+    initialize(first_order);
+
+    const EulerState before = totals(high_order);
+    const Real dt = Real(1e-3);
+    for (int step = 0; step < 150; ++step) {
+        high_order.step(dt, true);
+        first_order.step(dt, false);
+    }
+    const EulerState after = totals(high_order);
+    check(std::fabs(after.density - before.density) < Real(1e-10),
+          "WENO/HLLC Euler solver conserves mass");
+    check(std::fabs(after.momentum - before.momentum) < Real(1e-10),
+          "WENO/HLLC Euler solver conserves momentum");
+    check(std::fabs(after.energy - before.energy) < Real(1e-10),
+          "WENO/HLLC Euler solver conserves energy");
+    bool positive = true;
+    Real maximum_density = Real(0);
+    for (int i = 0; i < cells; ++i) {
+        const PrimitiveState state = high_order.primitive(i);
+        positive = positive && state.density > Real(0) && state.pressure > Real(0);
+        if (i > cells / 2) maximum_density = std::max(maximum_density, state.density);
+    }
+    check(positive, "WENO/HLLC Euler states stay positive");
+    check(maximum_density > Real(0.2),
+          "Sod shock tube develops a compressed region");
+
+    check(maximum_jump(high_order) > maximum_jump(first_order),
+          "WENO5 sharpens Sod discontinuities versus first order");
+}
 void test_density_diffusion() {
     const Real h = Real(0.1);
     const sph::math::CubicSpline kernel(h, 1);
@@ -1401,6 +1475,7 @@ int main() {
     test_pressure_projection();
     test_wall_function_coupling();
     test_density_diffusion();
+    test_euler1d_weno_hllc();
     test_boundary_force();
     test_implicit_viscosity();
     test_turbulence_transport();

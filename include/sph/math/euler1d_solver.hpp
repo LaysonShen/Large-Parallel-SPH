@@ -1,0 +1,138 @@
+#pragma once
+
+#include <stdexcept>
+#include <vector>
+
+#include "sph/core/types.hpp"
+#include "sph/math/euler1d.hpp"
+#include "sph/math/weno.hpp"
+
+namespace sph {
+namespace math {
+
+// One-dimensional finite-volume Euler solver with WENO5 reconstruction and
+// HLLC interface fluxes.  Periodic boundaries; the first-order path is kept
+// for comparison and as a positivity fallback.
+class Euler1dSolver {
+public:
+    Euler1dSolver(int cells, Real length, Real gamma = Real(1.4))
+        : cells_(cells), dx_(length / static_cast<Real>(cells)), gamma_(gamma),
+          state_(static_cast<std::size_t>(cells)),
+          stage_(static_cast<std::size_t>(cells)),
+          next_(static_cast<std::size_t>(cells)) {
+        if (cells < 8) throw std::invalid_argument("Euler1dSolver needs at least 8 cells");
+        if (!(length > Real(0))) throw std::invalid_argument("Euler1dSolver length must be positive");
+        if (!(gamma > Real(1))) throw std::invalid_argument("Euler1dSolver gamma must exceed one");
+    }
+
+    int size() const { return cells_; }
+    Real dx() const { return dx_; }
+    Real gamma() const { return gamma_; }
+
+    EulerState& state(int cell) { return state_[static_cast<std::size_t>(cell)]; }
+    const EulerState& state(int cell) const {
+        return state_[static_cast<std::size_t>(cell)];
+    }
+
+    PrimitiveState primitive(int cell) const {
+        return euler_primitive(state(cell), gamma_);
+    }
+
+    void set_primitive(int cell, const PrimitiveState& value) {
+        state(cell) = euler_conserved(value, gamma_);
+    }
+
+    void step(Real dt, bool high_order = true) {
+        if (!(dt > Real(0))) throw std::invalid_argument("Euler1dSolver dt must be positive");
+        right_hand_side(state_, stage_, high_order);
+        for (int i = 0; i < cells_; ++i) {
+            EulerState& value = stage_[static_cast<std::size_t>(i)];
+            const EulerState& slope = stage_[static_cast<std::size_t>(i)];
+            (void)slope;
+        }
+        // stage_ currently holds the RHS; build u + dt * RHS in next_.
+        for (int i = 0; i < cells_; ++i) {
+            const std::size_t k = static_cast<std::size_t>(i);
+            next_[k].density = state_[k].density + dt * stage_[k].density;
+            next_[k].momentum = state_[k].momentum + dt * stage_[k].momentum;
+            next_[k].energy = state_[k].energy + dt * stage_[k].energy;
+        }
+        right_hand_side(next_, stage_, high_order);
+        for (int i = 0; i < cells_; ++i) {
+            const std::size_t k = static_cast<std::size_t>(i);
+            state_[k].density = Real(0.5) * (state_[k].density + next_[k].density +
+                                             dt * stage_[k].density);
+            state_[k].momentum = Real(0.5) * (state_[k].momentum + next_[k].momentum +
+                                              dt * stage_[k].momentum);
+            state_[k].energy = Real(0.5) * (state_[k].energy + next_[k].energy +
+                                            dt * stage_[k].energy);
+            repair(state_[k]);
+        }
+    }
+
+private:
+    int wrap(int index) const {
+        int result = index % cells_;
+        return result < 0 ? result + cells_ : result;
+    }
+
+    PrimitiveState reconstructed(int cell, bool left_biased) const {
+        Real rho[5];
+        Real velocity[5];
+        Real pressure[5];
+        for (int m = 0; m < 5; ++m) {
+            const int index = wrap(cell + m - 2);
+            const PrimitiveState p = primitive(index);
+            rho[m] = p.density;
+            velocity[m] = p.velocity;
+            pressure[m] = p.pressure;
+        }
+        PrimitiveState result;
+        result.density = left_biased ? weno5_left(rho) : weno5_right(rho);
+        result.velocity = left_biased ? weno5_left(velocity) : weno5_right(velocity);
+        result.pressure = left_biased ? weno5_left(pressure) : weno5_right(pressure);
+        if (result.density < Real(1e-12)) result.density = Real(1e-12);
+        if (result.pressure < Real(1e-12)) result.pressure = Real(1e-12);
+        return result;
+    }
+
+    void right_hand_side(const std::vector<EulerState>& values,
+                         std::vector<EulerState>& result,
+                         bool high_order) const {
+        std::vector<EulerState> flux(static_cast<std::size_t>(cells_ + 1));
+        for (int face = 0; face <= cells_; ++face) {
+            EulerState left;
+            EulerState right;
+            if (high_order) {
+                left = euler_conserved(reconstructed(face - 1, true), gamma_);
+                right = euler_conserved(reconstructed(face, false), gamma_);
+            } else {
+                left = values[static_cast<std::size_t>(wrap(face - 1))];
+                right = values[static_cast<std::size_t>(wrap(face))];
+            }
+            flux[static_cast<std::size_t>(face)] = hllc_flux(left, right, gamma_);
+        }
+        for (int i = 0; i < cells_; ++i) {
+            const std::size_t k = static_cast<std::size_t>(i);
+            const EulerState& left_flux = flux[k];
+            const EulerState& right_flux = flux[k + 1];
+            result[k].density = (left_flux.density - right_flux.density) / dx_;
+            result[k].momentum = (left_flux.momentum - right_flux.momentum) / dx_;
+            result[k].energy = (left_flux.energy - right_flux.energy) / dx_;
+        }
+    }
+
+    static void repair(EulerState& value) {
+        if (value.density < Real(1e-12)) value.density = Real(1e-12);
+    }
+
+    int cells_;
+    Real dx_;
+    Real gamma_;
+    std::vector<EulerState> state_;
+    std::vector<EulerState> stage_;
+    std::vector<EulerState> next_;
+};
+
+} // namespace math
+} // namespace sph

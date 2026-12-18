@@ -189,13 +189,40 @@ SPH_HD inline EulerState roe_flux(const EulerState& left,
     return result;
 }
 
+// Pressure-based (PVRS) wave-speed estimates for HLLC.  The Einfeldt
+// min/max bounds used by the HLL flux are too diffusive for the contact
+// wave, so HLLC uses the standard pressure estimate instead.
+SPH_HD inline EulerWaveSpeeds hllc_wave_speeds(const EulerState& left,
+                                              const EulerState& right,
+                                              Real gamma) {
+    const PrimitiveState pl = euler_primitive(left, gamma);
+    const PrimitiveState pr = euler_primitive(right, gamma);
+    const Real al = euler_sound_speed(pl, gamma);
+    const Real ar = euler_sound_speed(pr, gamma);
+    const Real rho_bar = Real(0.5) * (pl.density + pr.density);
+    const Real a_bar = Real(0.5) * (al + ar);
+    Real p_star = Real(0.5) * (pl.pressure + pr.pressure) -
+                  Real(0.5) * (pr.velocity - pl.velocity) * rho_bar * a_bar;
+    if (p_star < Real(0)) p_star = Real(0);
+
+    const Real factor = (gamma + Real(1)) / (Real(2) * gamma);
+    Real ql = Real(1) + factor * (p_star / (pl.pressure + Real(1e-30)) - Real(1));
+    Real qr = Real(1) + factor * (p_star / (pr.pressure + Real(1e-30)) - Real(1));
+    ql = ql > Real(0) ? SPH_SQRT(ql) : Real(0);
+    qr = qr > Real(0) ? SPH_SQRT(qr) : Real(0);
+
+    EulerWaveSpeeds result;
+    result.left = pl.velocity - al * ql;
+    result.right = pr.velocity + ar * qr;
+    return result;
+}
 // HLLC approximate Riemann solver for the 1D Euler equations.
 SPH_HD inline EulerState hllc_flux(const EulerState& left,
                                   const EulerState& right,
                                   Real gamma) {
     const PrimitiveState pl = euler_primitive(left, gamma);
     const PrimitiveState pr = euler_primitive(right, gamma);
-    const EulerWaveSpeeds speeds = euler_wave_speeds(left, right, gamma);
+    const EulerWaveSpeeds speeds = hllc_wave_speeds(left, right, gamma);
     const Real s_left = speeds.left;
     const Real s_right = speeds.right;
 

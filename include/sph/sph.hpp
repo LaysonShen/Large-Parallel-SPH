@@ -36,6 +36,7 @@
 #include "sph/math/dg_sph_coupling.hpp"
 #include "sph/math/discretization.hpp"
 #include "sph/math/euler1d.hpp"
+#include "sph/math/euler1d_solver.hpp"
 #include "sph/math/kernel.hpp"
 #include "sph/math/spatial_operators.hpp"
 #include "sph/math/limiters.hpp"
