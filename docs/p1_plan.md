@@ -74,12 +74,12 @@
 - [ ] `include/sph/linalg/iterative_solver.hpp`
   - [ ] CG（SPD）。
   - [ ] BiCGSTAB（非对称）。
-  - [ ] GMRES(m)（一般非对称，作为后备）。
+  - [x] GMRES(m)（一般非对称，作为后备）。
   - [ ] 收敛准则：相对残差、绝对残差、最大迭代数。
 - [ ] `include/sph/linalg/preconditioner.hpp`
   - [x] Jacobi（Eigen `DiagonalPreconditioner`）。
-  - [ ] SSOR。
-  - [ ] ILU(0)。
+  - [x] SSOR（平滑器/预条件器）。
+  - [ ] ILU(0)（Eigen IncompleteLUT 阈值 ILU 已接入，严格零填充 ILU(0) 待做）。
   - [ ] AMG（可选，后续接入外部库或自研 simple AMG）。
 - [ ] 分布式线性代数
   - [ ] MPI 行拥有权与 ghost column。

@@ -8,6 +8,7 @@
 
 #if defined(SPH_HAS_EIGEN)
 #include <Eigen/IterativeLinearSolvers>
+#include <unsupported/Eigen/IterativeSolvers>
 #endif
 
 namespace sph {
@@ -15,7 +16,13 @@ namespace linalg {
 
 enum class SolverKind {
     ConjugateGradient,
-    BiCGSTAB
+    BiCGSTAB,
+    Gmres
+};
+
+enum class PreconditionerKind {
+    Jacobi,
+    Ilu
 };
 
 struct SolverOptions {
@@ -36,21 +43,17 @@ struct SolverResult {
 
 #if defined(SPH_HAS_EIGEN)
 
-// Solve A x = b with Eigen's iterative solvers.  x starts from zero and is
-// overwritten with the solution.  The default preconditioner is Jacobi
-// (diagonal), which keeps the interface usable for both SPD and nonsymmetric
-// systems; specialized preconditioners can be added behind this API.
-inline SolverResult solve_sparse(
-        const Eigen::SparseMatrix<Real>& matrix,
-        const std::vector<Real>& rhs,
-        std::vector<Real>& solution,
-        SolverKind kind = SolverKind::ConjugateGradient,
-        const SolverOptions& options = SolverOptions()) {
+namespace detail {
+
+inline void validate(const Eigen::SparseMatrix<Real>& matrix,
+                     const std::vector<Real>& rhs,
+                     const SolverOptions& options) {
     if (matrix.rows() != matrix.cols()) {
         throw std::invalid_argument("iterative solvers require a square matrix");
     }
     if (rhs.size() != static_cast<Size>(matrix.rows())) {
-        throw std::invalid_argument("right-hand side size does not match the matrix");
+        throw std::invalid_argument(
+            "right-hand side size does not match the matrix");
     }
     if (!(options.relative_tolerance >= Real(0))) {
         throw std::invalid_argument("solver tolerance must be non-negative");
@@ -58,45 +61,162 @@ inline SolverResult solve_sparse(
     if (options.max_iterations <= 0) {
         throw std::invalid_argument("solver max_iterations must be positive");
     }
+}
 
-    const Eigen::Map<const Eigen::VectorXd> b(rhs.data(),
-                                             static_cast<Eigen::Index>(rhs.size()));
+template <class Solver>
+SolverResult run(Solver& solver, const Eigen::SparseMatrix<Real>& matrix,
+                 const Eigen::VectorXd& rhs, Eigen::VectorXd& solution,
+                 const SolverOptions& options) {
+    solver.setTolerance(options.relative_tolerance);
+    solver.setMaxIterations(options.max_iterations);
+    solver.compute(matrix);
+    if (solver.info() != Eigen::Success) {
+        throw std::runtime_error("Eigen iterative solver factorization failed");
+    }
+    solution = solver.solve(rhs);
+    SolverResult result;
+    result.iterations = static_cast<int>(solver.iterations());
+    result.residual_norm = solver.error();
+    result.converged = solver.info() == Eigen::Success;
+    return result;
+}
+
+} // namespace detail
+
+// Symmetric successive over-relaxation smoother/preconditioner.
+class SsorSmoother {
+public:
+    explicit SsorSmoother(Real omega = Real(1))
+        : omega_(omega) {
+        if (!(omega_ > Real(0) && omega_ < Real(2))) {
+            throw std::invalid_argument("SSOR omega must be in (0, 2)");
+        }
+    }
+
+    void compute(const Eigen::SparseMatrix<Real>& matrix) {
+        if (matrix.rows() != matrix.cols()) {
+            throw std::invalid_argument("SSOR requires a square matrix");
+        }
+        diagonal_.resize(matrix.rows());
+        diagonal_.setZero();
+        std::vector<Eigen::Triplet<Real> > lower;
+        std::vector<Eigen::Triplet<Real> > upper;
+        for (int k = 0; k < matrix.outerSize(); ++k) {
+            for (Eigen::SparseMatrix<Real>::InnerIterator it(matrix, k); it; ++it) {
+                const Index row = static_cast<Index>(it.row());
+                const Index column = static_cast<Index>(it.col());
+                if (row == column) {
+                    diagonal_[row] = it.value();
+                    lower.push_back(Eigen::Triplet<Real>(
+                        it.row(), it.col(), it.value() / omega_));
+                    upper.push_back(Eigen::Triplet<Real>(
+                        it.row(), it.col(), it.value() / omega_));
+                } else if (row > column) {
+                    lower.push_back(Eigen::Triplet<Real>(
+                        it.row(), it.col(), it.value()));
+                } else {
+                    upper.push_back(Eigen::Triplet<Real>(
+                        it.row(), it.col(), it.value()));
+                }
+            }
+        }
+        for (Index i = 0; i < matrix.rows(); ++i) {
+            if (diagonal_[i] == Real(0)) {
+                throw std::runtime_error("SSOR found a zero diagonal entry");
+            }
+        }
+        lower_.resize(matrix.rows(), matrix.cols());
+        upper_.resize(matrix.rows(), matrix.cols());
+        lower_.setFromTriplets(lower.begin(), lower.end());
+        upper_.setFromTriplets(upper.begin(), upper.end());
+        scaled_diagonal_ = diagonal_ / omega_;
+    }
+
+    std::vector<Real> apply(const std::vector<Real>& rhs) const {
+        if (rhs.size() != static_cast<Size>(lower_.rows())) {
+            throw std::invalid_argument("SSOR rhs size does not match the matrix");
+        }
+        const Eigen::Map<const Eigen::VectorXd> b(
+            rhs.data(), static_cast<Eigen::Index>(rhs.size()));
+        Eigen::VectorXd y =
+            lower_.triangularView<Eigen::Lower>().solve(b);
+        y = scaled_diagonal_.cwiseProduct(y);
+        Eigen::VectorXd x =
+            upper_.triangularView<Eigen::Upper>().solve(y);
+        return std::vector<Real>(x.data(), x.data() + x.size());
+    }
+
+private:
+    Real omega_;
+    Eigen::SparseMatrix<Real> lower_;
+    Eigen::SparseMatrix<Real> upper_;
+    Eigen::VectorXd diagonal_;
+    Eigen::VectorXd scaled_diagonal_;
+};
+
+inline SolverResult solve_sparse(
+        const Eigen::SparseMatrix<Real>& matrix,
+        const std::vector<Real>& rhs,
+        std::vector<Real>& solution,
+        SolverKind kind,
+        PreconditionerKind preconditioner,
+        const SolverOptions& options = SolverOptions()) {
+    detail::validate(matrix, rhs, options);
+    const Eigen::Map<const Eigen::VectorXd> b(
+        rhs.data(), static_cast<Eigen::Index>(rhs.size()));
     Eigen::VectorXd x = Eigen::VectorXd::Zero(b.size());
 
     SolverResult result;
     if (kind == SolverKind::ConjugateGradient) {
+        if (preconditioner != PreconditionerKind::Jacobi) {
+            throw std::invalid_argument(
+                "CG currently supports only the Jacobi preconditioner");
+        }
         Eigen::ConjugateGradient<
             Eigen::SparseMatrix<Real>,
             Eigen::Lower | Eigen::Upper,
             Eigen::DiagonalPreconditioner<Real> > solver;
-        solver.setTolerance(options.relative_tolerance);
-        solver.setMaxIterations(options.max_iterations);
-        solver.compute(matrix);
-        if (solver.info() != Eigen::Success) {
-            throw std::runtime_error("Eigen CG factorization failed");
+        result = detail::run(solver, matrix, b, x, options);
+    } else if (kind == SolverKind::BiCGSTAB) {
+        if (preconditioner == PreconditionerKind::Jacobi) {
+            Eigen::BiCGSTAB<
+                Eigen::SparseMatrix<Real>,
+                Eigen::DiagonalPreconditioner<Real> > solver;
+            result = detail::run(solver, matrix, b, x, options);
+        } else {
+            Eigen::BiCGSTAB<
+                Eigen::SparseMatrix<Real>,
+                Eigen::IncompleteLUT<Real> > solver;
+            result = detail::run(solver, matrix, b, x, options);
         }
-        x = solver.solve(b);
-        result.iterations = static_cast<int>(solver.iterations());
-        result.residual_norm = solver.error();
-        result.converged = solver.info() == Eigen::Success;
     } else {
-        Eigen::BiCGSTAB<
-            Eigen::SparseMatrix<Real>,
-            Eigen::DiagonalPreconditioner<Real> > solver;
-        solver.setTolerance(options.relative_tolerance);
-        solver.setMaxIterations(options.max_iterations);
-        solver.compute(matrix);
-        if (solver.info() != Eigen::Success) {
-            throw std::runtime_error("Eigen BiCGSTAB factorization failed");
+        if (preconditioner == PreconditionerKind::Jacobi) {
+            Eigen::GMRES<
+                Eigen::SparseMatrix<Real>,
+                Eigen::DiagonalPreconditioner<Real> > solver;
+            solver.set_restart(50);
+            result = detail::run(solver, matrix, b, x, options);
+        } else {
+            Eigen::GMRES<
+                Eigen::SparseMatrix<Real>,
+                Eigen::IncompleteLUT<Real> > solver;
+            solver.set_restart(50);
+            result = detail::run(solver, matrix, b, x, options);
         }
-        x = solver.solve(b);
-        result.iterations = static_cast<int>(solver.iterations());
-        result.residual_norm = solver.error();
-        result.converged = solver.info() == Eigen::Success;
     }
 
     solution.assign(x.data(), x.data() + x.size());
     return result;
+}
+
+inline SolverResult solve_sparse(
+        const Eigen::SparseMatrix<Real>& matrix,
+        const std::vector<Real>& rhs,
+        std::vector<Real>& solution,
+        SolverKind kind = SolverKind::ConjugateGradient,
+        const SolverOptions& options = SolverOptions()) {
+    return solve_sparse(matrix, rhs, solution, kind,
+                        PreconditionerKind::Jacobi, options);
 }
 
 inline Real residual_norm(const Eigen::SparseMatrix<Real>& matrix,

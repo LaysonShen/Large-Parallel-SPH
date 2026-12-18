@@ -125,6 +125,49 @@ void test_nonsymmetric_bicgstab() {
         if (error > max_error) max_error = error;
     }
     check(max_error < sph::Real(1e-8), "BiCGSTAB matches the exact solution");
+
+    std::vector<sph::Real> gmres_solution;
+    const sph::linalg::SolverResult gmres = sph::linalg::solve_sparse(
+        matrix, rhs, gmres_solution, sph::linalg::SolverKind::Gmres,
+        sph::linalg::PreconditionerKind::Jacobi, options);
+    check(gmres.converged, "GMRES converged");
+    check(sph::linalg::residual_norm(matrix, gmres_solution, rhs) <
+              sph::Real(1e-8),
+          "GMRES residual is small");
+
+    std::vector<sph::Real> ilu_solution;
+    const sph::linalg::SolverResult ilu = sph::linalg::solve_sparse(
+        matrix, rhs, ilu_solution, sph::linalg::SolverKind::BiCGSTAB,
+        sph::linalg::PreconditionerKind::Ilu, options);
+    check(ilu.converged, "ILU-preconditioned BiCGSTAB converged");
+    check(sph::linalg::residual_norm(matrix, ilu_solution, rhs) <
+              sph::Real(1e-8),
+          "ILU-preconditioned BiCGSTAB residual is small");
+}
+
+void test_ssor_smoother() {
+    const int n = 10;
+    sph::linalg::SparseMatrixBuilder builder(n, n);
+    for (int i = 0; i < n; ++i) {
+        builder.add(i, i, sph::Real(2));
+        if (i > 0) builder.add(i, i - 1, sph::Real(-1));
+        if (i < n - 1) builder.add(i, i + 1, sph::Real(-1));
+    }
+    const Eigen::SparseMatrix<sph::Real> matrix = builder.compressed();
+    sph::linalg::SsorSmoother smoother(sph::Real(1));
+    smoother.compute(matrix);
+    const std::vector<sph::Real> rhs(n, sph::Real(1));
+    const std::vector<sph::Real> solution = smoother.apply(rhs);
+    check(solution.size() == rhs.size(), "SSOR preserves the vector size");
+    for (sph::Size i = 0; i < solution.size(); ++i) {
+        check(std::isfinite(solution[i]), "SSOR output is finite");
+    }
+    const std::vector<sph::Real> zero(n, sph::Real(0));
+    const sph::Real before =
+        sph::linalg::residual_norm(matrix, zero, rhs);
+    const sph::Real after =
+        sph::linalg::residual_norm(matrix, solution, rhs);
+    check(after < before, "one SSOR sweep reduces the residual");
 }
 
 void test_builder_and_validation() {
@@ -178,6 +221,7 @@ int main() {
     test_poisson_cg();
     test_nonsymmetric_bicgstab();
     test_builder_and_validation();
+    test_ssor_smoother();
     test_zero_rhs();
 
     if (failures != 0) {
