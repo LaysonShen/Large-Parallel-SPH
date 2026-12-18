@@ -60,7 +60,7 @@ cmake --build build --config Release
 mpiexec -n 4 .\build\Release\sph-sim.exe run examples\dam_break.cfg
 ```
 
-`mpiexec`/`msmpi.dll` 需要保持一致。仅安装 SDK 时 MPI 代码可以编译和链接，但 `MPI_Init` 在缺少运行时的情况下会挂起。
+`mpiexec`/`msmpi.dll` 需要保持一致。本机已安装 MS-MPI Runtime，`mpiexec -n 2/4` 分布式运行已验证。
 
 ## 运行时
 
@@ -77,4 +77,4 @@ mpiexec -n 4 .\build\Release\sph-sim.exe run examples\dam_break.cfg
 - [x] rank-local 的 VTK/CGNS 输出。
 - [x] checkpoint/restart 与直方图负载平衡。
 - [ ] 复杂边界条件处理。
-- [ ] 使用 `mpiexec` 的多 rank 单元/集成测试，验证非周期和周期两种 slab 拓扑。
+- [x] 使用 `mpiexec` 的多 rank 集成测试（2/4 rank，含周期 slab、checkpoint 和负载平衡）。

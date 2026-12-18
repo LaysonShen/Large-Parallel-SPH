@@ -105,5 +105,66 @@ ParticleSet<Backend> extract_owned_particles(
     return output;
 }
 
+namespace distributed_detail {
+
+template <class Backend, class T>
+void select_indices(typename Backend::template View<T> source,
+                    typename Backend::template View<T>& destination,
+                    const std::vector<Size>& indices) {
+    backend::HostBuffer<Backend, T> host_source(source, false);
+    backend::HostVector<Backend, T> host_destination(indices.size());
+    for (Size k = 0; k < indices.size(); ++k) {
+        host_destination[k] = host_source[indices[k]];
+    }
+    backend::upload(destination, host_destination);
+}
+
+} // namespace distributed_detail
+
+// Copy a subset of owned particles into a fresh particle set.
+template <class Backend>
+ParticleSet<Backend> select_particles(
+        const ParticleSet<Backend>& source,
+        const std::vector<Size>& indices) {
+    ParticleSet<Backend> output;
+    output.resize(indices.size());
+
+    distributed_detail::select_indices<Backend, Vec3>(
+        source.position, output.position, indices);
+    distributed_detail::select_indices<Backend, Vec3>(
+        source.velocity, output.velocity, indices);
+    distributed_detail::select_indices<Backend, Vec3>(
+        source.acceleration, output.acceleration, indices);
+    distributed_detail::select_indices<Backend, Real>(
+        source.mass, output.mass, indices);
+    distributed_detail::select_indices<Backend, Real>(
+        source.density, output.density, indices);
+    distributed_detail::select_indices<Backend, Real>(
+        source.pressure, output.pressure, indices);
+    distributed_detail::select_indices<Backend, Index>(
+        source.material, output.material, indices);
+    return output;
+}
+
+// Initial slab partitioning: keep the particles whose x coordinate belongs to
+// this rank's [lower, upper) interval.
+template <class Backend>
+ParticleSet<Backend> extract_slab_particles(
+        const ParticleSet<Backend>& source,
+        const SlabDecomposition& slabs,
+        int rank) {
+    typename Backend::template View<Vec3> position = source.position;
+    backend::HostBuffer<Backend, Vec3> host_position(position, false);
+
+    std::vector<Size> selected;
+    selected.reserve(source.local_count);
+    for (Size i = 0; i < source.local_count; ++i) {
+        if (slabs.owner_rank(host_position[i].x) == rank) {
+            selected.push_back(i);
+        }
+    }
+    return select_particles(source, selected);
+}
+
 } // namespace comm
 } // namespace sph

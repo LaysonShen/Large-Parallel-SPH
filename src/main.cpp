@@ -79,6 +79,34 @@ int run(const std::string& path) {
               << "format:   " << sph::io::output_format_name(format) << '\n'
               << "output:   " << output_dir << '\n';
 
+    if (communicator.size() > 1) {
+        sph::comm::SlabDecomposition slabs(
+            scene.domain.lower.x, scene.domain.upper.x,
+            communicator.size(), scene.domain.is_periodic(0));
+        simulation.solver().particles() =
+            sph::comm::extract_slab_particles(
+                scene.particles, slabs, communicator.rank());
+
+        sph::sim::DistributedRunOptions options;
+        options.steps = steps;
+        options.dt = dt;
+        options.dt_max = dt_max;
+        options.output_interval = output_interval;
+        options.output_dir = output_dir;
+        options.automatic_dt = automatic_dt;
+        options.halo_width = cfg.real("halo_width", sph::Real(2) * scene.params.h);
+        options.format = format;
+        options.checkpoint_interval = cfg.integer("checkpoint_interval", 0);
+        options.checkpoint_dir = cfg.string("checkpoint_dir", output_dir + "/checkpoint");
+        options.load_balance_interval = cfg.integer("load_balance_interval", 0);
+        options.load_balance_bins = static_cast<sph::Size>(
+            cfg.integer("load_balance_bins", 256));
+
+        sph::sim::run_distributed(simulation.solver(), slabs, communicator,
+                                  options);
+        return 0;
+    }
+
     simulation.run(steps, dt, dt_max, output_interval, output_dir,
                     automatic_dt, format);
     return 0;

@@ -5,7 +5,7 @@
 ## 环境
 
 - [x] Windows：MS-MPI SDK（`C:\Program Files (x86)\Microsoft SDKs\MPI`）已用于 MPI 构建和链接。
-- [ ] Windows：安装 MS-MPI Runtime 后运行 `mpiexec`。
+- [x] Windows：MS-MPI Runtime 已安装；`mpiexec -n 2/4` 分布式运行通过。
 - [ ] Linux/WSL：构建 Open MPI 3.1.6，`SPH_WITH_MPI=ON` 构建并多进程运行。
 - [x] `Comm::send_recv` 字节级点对点原语（`MPI_Sendrecv`）。
 - [x] 进程内多 rank `FakeComm`，用于无 MPI 环境下的并发/集合通信测试。
@@ -31,9 +31,9 @@
 - [x] checkpoint roundtrip、坏文件拒绝、ghost 前缀截断。
 - [x] 直方图负载平衡（2 rank 不均匀分布、单调边界、零粒子回退）。
 - [ ] 1 rank 与串行结果逐粒子一致。
-- [ ] 2/4 rank 粒子守恒与场量一致性（真实 MPI）。
-- [ ] 迁移前后无重复、无丢失、无 NaN/Inf（真实 MPI）。
-- [ ] `mpiexec -n 4` 集成测试。
+- [x] 2/4 rank 粒子守恒与场量一致性（真实 MPI；4 rank 末帧总粒子数仍为 220）。
+- [x] 迁移前后无重复、无丢失、无 NaN/Inf（真实 MPI）。
+- [x] `mpiexec -n 4` 集成测试（含 checkpoint 与负载平衡）。
 
 ## 当前分工
 
