@@ -182,6 +182,56 @@ void test_viscosity_schemes() {
     check(parse_viscosity_scheme("morris") == ViscosityScheme::Morris,
           "Morris viscosity scheme parses");
 }
+void test_spatial_operators() {
+    using namespace sph::math;
+    check(norm(gradient_difference(Real(2), Real(2), Real(1),
+                                    sph::Vec3(1, 0, 0))) < Real(1e-15),
+          "difference gradient vanishes for a constant field");
+    check(norm(curl_difference(sph::Vec3(1, 2, 3), sph::Vec3(1, 2, 3),
+                                Real(1), sph::Vec3(1, 0, 0))) < Real(1e-15),
+          "difference curl vanishes for a constant vector field");
+    check(density_rate(Real(1), sph::Vec3(1, 0, 0), sph::Vec3(1, 0, 0),
+                       Real(1), sph::Vec3(1, 0, 0)) == Real(0),
+          "continuity rate vanishes for uniform velocity");
+    const sph::Mat3 identity = sph::Mat3::identity();
+    const sph::Mat3 correction = cspm_correction(identity);
+    check(correction(0, 0) == Real(1) && correction(1, 1) == Real(1),
+          "CSPM correction is the identity for a unit moment");
+
+    const Real h = Real(0.2);
+    const Real spacing = Real(0.05);
+    const Real volume = spacing * spacing * spacing;
+    const CubicSpline kernel(h, 3);
+    const sph::Vec3 slope(1, 2, 3);
+    sph::Vec3 gradient;
+    for (int k = -8; k <= 8; ++k) {
+        for (int j = -8; j <= 8; ++j) {
+            for (int i = -8; i <= 8; ++i) {
+                const sph::Vec3 p(static_cast<Real>(i) * spacing,
+                                  static_cast<Real>(j) * spacing,
+                                  static_cast<Real>(k) * spacing);
+                const sph::Vec3 r = -p;
+                const Real rn = norm(r);
+                if (rn <= Real(1e-15) || rn >= kernel.support_radius()) continue;
+                gradient += gradient_difference(
+                    Real(0), dot(slope, p), volume, kernel.gradient(r));
+            }
+        }
+    }
+    check(std::fabs(gradient.x - slope.x) < Real(0.05),
+          "SPH gradient reproduces a linear field in x");
+    check(std::fabs(gradient.y - slope.y) < Real(0.05),
+          "SPH gradient reproduces a linear field in y");
+    check(std::fabs(gradient.z - slope.z) < Real(0.05),
+          "SPH gradient reproduces a linear field in z");
+
+    const sph::Vec3 r(Real(0.1), Real(0), Real(0));
+    const sph::Vec3 grad = kernel.gradient(r);
+    const Real l1 = laplacian(Real(2), Real(1), r, grad, volume, h);
+    const Real l2 = laplacian(Real(1), Real(2), -r, -grad, volume, h);
+    check(std::fabs(l1 + l2) < Real(1e-12),
+          "SPH Laplacian pair contribution flips under particle exchange");
+}
 void test_naca0012() {
     using namespace sph::preprocess;
     check(naca4_thickness(Real(0), Real(0.12)) == Real(0),
@@ -751,6 +801,7 @@ int main() {
     test_weno5();
     test_flux_limiters();
     test_more_limiters();
+    test_spatial_operators();
     test_naca0012();
     test_wall_function();
     test_mat3();

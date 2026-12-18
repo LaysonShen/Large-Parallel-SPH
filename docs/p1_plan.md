@@ -19,7 +19,7 @@
 
 ### 任务
 
-- [ ] `include/sph/math/spatial_operators.hpp`
+- [x] `include/sph/math/spatial_operators.hpp`
   - [x] 密度： summation density、continuity density、混合形式。
   - [x] 压力梯度： symmetric、Monaghan、Riemann/低耗散形式。
   - [x] 粘性/Laplacian： standard、Brookshaw、Morris。
