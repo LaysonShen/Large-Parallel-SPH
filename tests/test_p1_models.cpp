@@ -265,6 +265,39 @@ void test_dg2d() {
     check(std::log(coarse / fine) / std::log(Real(2)) > Real(1),
           "DG2D converges faster than first order");
 }
+void test_pressure_projection() {
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0),
+                             sph::Vec3i(0, 0, 0));
+    sph::ParticleSet<B> particles;
+    particles.resize(2);
+    const Real positions[2] = {Real(0.45), Real(0.55)};
+    const Real masses[2] = {Real(1), Real(8)};
+    for (int i = 0; i < 2; ++i) {
+        particles.position[static_cast<sph::Size>(i)] =
+            Vec3(positions[i], Real(0.5), 0);
+        particles.velocity[static_cast<sph::Size>(i)] = Vec3();
+        particles.mass[static_cast<sph::Size>(i)] = masses[i];
+        particles.density[static_cast<sph::Size>(i)] = Real(1);
+        particles.pressure[static_cast<sph::Size>(i)] = Real(0);
+        particles.material[static_cast<sph::Size>(i)] = sph::material_fluid;
+    }
+    sph::neighbor::CellList<B> cells;
+    cells.build(particles.position, particles.size(), domain, Real(0.25));
+    const sph::physics::PressureProjectionResult result =
+        sph::physics::implicit_pressure_projection(
+            particles, cells, domain, Real(0.25), 2, Real(1), Real(1e-3),
+            sph::linalg::SolverKind::BiCGSTAB,
+            sph::linalg::PreconditionerKind::IluZero);
+    check(result.converged, "pressure projection solve converged");
+    check(result.max_density_error > Real(0),
+          "pressure projection sees a density error");
+    check(particles.velocity[0].x < Real(0),
+          "pressure projection pushes the light particle outward");
+    check(particles.velocity[1].x > Real(0),
+          "pressure projection pushes the heavy particle outward");
+    check(finite(particles.velocity[0]) && finite(particles.velocity[1]),
+          "pressure projection keeps velocities finite");
+}
 void test_force_history() {
     const Real pi = Real(3.14159265358979323846);
     const Real frequency = Real(2);
@@ -1186,6 +1219,7 @@ int main() {
     test_dg2d_limiter();
     test_dg_sph_coupling();
     test_force_history();
+    test_pressure_projection();
     test_wall_function_coupling();
     test_boundary_force();
     test_implicit_viscosity();

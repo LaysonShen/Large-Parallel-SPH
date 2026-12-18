@@ -158,6 +158,12 @@ max = 0.35 0.45 0
 | `pressure_gradient_scheme` | string | `symmetric` | `symmetric`、`monaghan` 或 `riemann` |
 | `kinematic_viscosity` | real | `0` | 分子运动粘度 |
 | `viscosity_scheme` | string | `standard` | `standard`、`brookshaw` 或 `morris` |
+| `implicit_viscosity` | bool | `false` | 用后向 Euler 隐式求解粘性扩散 |
+| `implicit_viscosity_tolerance` | real | `1e-10` | 隐式粘性 Krylov 相对残差 |
+| `implicit_viscosity_max_iterations` | int | `1000` | 隐式粘性最大迭代数 |
+| `implicit_pressure` | bool | `false` | 启用密度不变量压力投影 |
+| `implicit_pressure_tolerance` | real | `1e-8` | 压力投影 Krylov 相对残差 |
+| `implicit_pressure_max_iterations` | int | `1000` | 压力投影最大迭代数 |
 | `mls_correction` | bool | `false` | 启用 MLS 一阶核梯度修正 |
 | `les` | bool | `false` | 启用 Smagorinsky LES 粘性 |
 | `smagorinsky_cs` | real | `0.1` | Smagorinsky 系数 |

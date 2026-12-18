@@ -19,6 +19,7 @@
 #include "sph/neighbor/cell_list.hpp"
 #include "sph/physics/eos.hpp"
 #include "sph/physics/implicit_viscosity.hpp"
+#include "sph/physics/pressure_projection.hpp"
 #include "sph/turbulence/smagorinsky.hpp"
 #include "sph/turbulence/turbulence_models.hpp"
 
@@ -69,6 +70,10 @@ public:
         linalg::SolverKind implicit_viscosity_solver;
         linalg::PreconditionerKind implicit_viscosity_preconditioner;
         linalg::SolverOptions implicit_viscosity_options;
+        bool implicit_pressure;
+        linalg::SolverKind implicit_pressure_solver;
+        linalg::PreconditionerKind implicit_pressure_preconditioner;
+        linalg::SolverOptions implicit_pressure_options;
 
         Params()
             : dimension(2), h(Real(0.02)), rho0(Real(1000)), c0(Real(20)),
@@ -90,7 +95,11 @@ public:
               implicit_viscosity_solver(linalg::SolverKind::BiCGSTAB),
               implicit_viscosity_preconditioner(
                   linalg::PreconditionerKind::IluZero),
-              implicit_viscosity_options() {}
+              implicit_viscosity_options(), implicit_pressure(false),
+              implicit_pressure_solver(linalg::SolverKind::BiCGSTAB),
+              implicit_pressure_preconditioner(
+                  linalg::PreconditionerKind::IluZero),
+              implicit_pressure_options() {}
     };
 
     SphSolver(const Domain& domain, const Params& params,
@@ -138,6 +147,18 @@ public:
             if (!result.converged()) {
                 throw std::runtime_error(
                     "implicit viscous solve did not converge");
+            }
+        }
+        if (params_.implicit_pressure) {
+            const PressureProjectionResult projection =
+                implicit_pressure_projection(
+                    particles_, cells_, domain_, params_.h, params_.dimension,
+                    params_.rho0, dt, params_.implicit_pressure_solver,
+                    params_.implicit_pressure_preconditioner,
+                    params_.implicit_pressure_options);
+            if (!projection.converged) {
+                throw std::runtime_error(
+                    "implicit pressure projection did not converge");
             }
         }
         if (params_.turbulence_transport) update_turbulence(dt);

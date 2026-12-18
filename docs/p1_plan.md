@@ -89,7 +89,7 @@
   - [x] halo 交换接入 SpMV。
   - [x] 分布式 CG/BiCGSTAB（FakeComm 3-rank Poisson 验证）。
 - [ ] 物理接入
-  - [ ] 隐式压力投影。
+  - [x] 隐式压力投影（密度不变量 PPE + Krylov 原型）。
   - [x] 隐式粘性扩散（后向 Euler + Eigen Krylov/ILU(0)/AMG）。
   - [x] 湍流 k/epsilon/omega/SA 输运场（显式 SPH 扩散 + 源项）。
 
