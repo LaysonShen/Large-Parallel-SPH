@@ -13,6 +13,7 @@ namespace turbulence {
 enum class TurbulenceModel {
     Inviscid,
     Smagorinsky,
+    Wale,
     SpalartAllmaras,
     Ddes,
     KEpsilon,
@@ -23,6 +24,7 @@ inline const char* turbulence_model_name(TurbulenceModel model) {
     switch (model) {
     case TurbulenceModel::Inviscid: return "inviscid";
     case TurbulenceModel::Smagorinsky: return "smagorinsky";
+    case TurbulenceModel::Wale: return "wale";
     case TurbulenceModel::SpalartAllmaras: return "spalart-allmaras";
     case TurbulenceModel::Ddes: return "ddes";
     case TurbulenceModel::KEpsilon: return "k-epsilon";
@@ -34,6 +36,7 @@ inline const char* turbulence_model_name(TurbulenceModel model) {
 inline TurbulenceModel parse_turbulence_model(const std::string& value) {
     if (value == "inviscid" || value == "none") return TurbulenceModel::Inviscid;
     if (value == "smagorinsky" || value == "les") return TurbulenceModel::Smagorinsky;
+    if (value == "wale") return TurbulenceModel::Wale;
     if (value == "sa" || value == "spalart-allmaras" ||
         value == "spalart_allmaras") {
         return TurbulenceModel::SpalartAllmaras;

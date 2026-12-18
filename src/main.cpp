@@ -93,6 +93,10 @@ int run(const std::string& path) {
     scene.params.les_model = sph::turbulence::SmagorinskyModel(
         cfg.real("smagorinsky_cs", sph::Real(0.1)),
         cfg.real("smagorinsky_filter", scene.params.h));
+    scene.params.wale_model.coefficient =
+        cfg.real("wale_cw", sph::Real(0.325));
+    scene.params.wale_model.filter_width =
+        cfg.real("wale_filter", scene.params.h);
     scene.params.turbulence_model = sph::turbulence::parse_turbulence_model(
         cfg.string("turbulence_model",
                    cfg.boolean("les", false) ? "smagorinsky" : "inviscid"));

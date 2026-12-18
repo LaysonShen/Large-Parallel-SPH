@@ -1598,6 +1598,19 @@ void test_solver_integration() {
         check(std::isfinite(particles.density[i]) && particles.density[i] > 0,
               "solver density is positive and finite");
     }
+    params.les_enabled = false;
+    params.turbulence_model = sph::turbulence::TurbulenceModel::Wale;
+    params.wale_model.filter_width = params.h;
+    sph::physics::SphSolver<B> wale_solver(domain, params);
+    wale_solver.particles() = particles;
+    for (int step = 0; step < 3; ++step) wale_solver.step(Real(1e-5));
+    for (sph::Size i = 0; i < wale_solver.particles().local_count; ++i) {
+        check(finite(wale_solver.particles().velocity[i]),
+              "WALE solver velocity is finite");
+        check(std::isfinite(wale_solver.particles().density[i]) &&
+                  wale_solver.particles().density[i] > 0,
+              "WALE solver density is positive and finite");
+    }
 
     params.pressure_gradient_scheme =
         sph::math::PressureGradientScheme::Riemann;
@@ -1664,6 +1677,10 @@ void test_turbulence_models() {
           "inviscid turbulence model parses");
     check(parse_turbulence_model("ddes") == TurbulenceModel::Ddes,
           "DDES turbulence model parses");
+    check(parse_turbulence_model("wale") == TurbulenceModel::Wale,
+          "WALE turbulence model parses");
+    check(std::string(turbulence_model_name(TurbulenceModel::Wale)) == "wale",
+          "WALE turbulence model name is stable");
 }
 
 void test_weno5() {

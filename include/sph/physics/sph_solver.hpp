@@ -22,6 +22,7 @@
 #include "sph/physics/pressure_projection.hpp"
 #include "sph/turbulence/smagorinsky.hpp"
 #include "sph/turbulence/turbulence_models.hpp"
+#include "sph/turbulence/wale.hpp"
 
 namespace sph {
 namespace physics {
@@ -55,6 +56,7 @@ public:
         bool mls_correction;
         bool les_enabled;
         turbulence::SmagorinskyModel les_model;
+        turbulence::WaleModel wale_model;
         turbulence::TurbulenceModel turbulence_model;
         turbulence::SpalartAllmarasModel sa_model;
         turbulence::DdesModel ddes_model;
@@ -86,7 +88,7 @@ public:
               kinematic_viscosity(Real(0)),
               viscosity_scheme(math::ViscosityScheme::Standard),
               mls_correction(false),
-              les_enabled(false), les_model(),
+              les_enabled(false), les_model(), wale_model(),
               turbulence_model(turbulence::TurbulenceModel::Inviscid),
               sa_model(), ddes_model(), sa_nu_tilde(Real(0)),
               sa_wall_distance(Real(1)), turbulence_transport(false),
@@ -365,6 +367,7 @@ private:
         const math::ViscosityScheme viscosity_scheme = params_.viscosity_scheme;
         const bool mls_correction = params_.mls_correction;
         const turbulence::SmagorinskyModel les_model = params_.les_model;
+        const turbulence::WaleModel wale_model = params_.wale_model;
         const turbulence::TurbulenceModel turbulence_model =
             params_.turbulence_model;
         const turbulence::SpalartAllmarasModel sa_model = params_.sa_model;
@@ -397,6 +400,7 @@ private:
             const bool needs_gradient =
                 les_enabled ||
                 turbulence_model == turbulence::TurbulenceModel::Smagorinsky ||
+                turbulence_model == turbulence::TurbulenceModel::Wale ||
                 turbulence_model == turbulence::TurbulenceModel::SpalartAllmaras ||
                 turbulence_model == turbulence::TurbulenceModel::Ddes ||
                 turbulence_model == turbulence::TurbulenceModel::KEpsilon ||
@@ -436,6 +440,9 @@ private:
                 } else if (turbulence_model ==
                            turbulence::TurbulenceModel::Smagorinsky) {
                     nu_t = les_model.turbulent_viscosity(gradient);
+                } else if (turbulence_model ==
+                           turbulence::TurbulenceModel::Wale) {
+                    nu_t = wale_model.turbulent_viscosity(gradient);
                 } else if (turbulence_model ==
                            turbulence::TurbulenceModel::SpalartAllmaras) {
                     nu_t = sa_model.eddy_viscosity(sa_nu_tilde);
