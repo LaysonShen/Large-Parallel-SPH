@@ -84,6 +84,23 @@ void test_poisson_cg() {
     check(sph::linalg::residual_norm(matrix, amg_solution, rhs) <
               sph::Real(1e-8),
           "AMG-CG residual is small");
+
+    std::vector<sph::Real> sor_solution;
+    sph::linalg::SolverOptions sor_options;
+    sor_options.relative_tolerance = sph::Real(1e-8);
+    sor_options.max_iterations = 5000;
+    const sph::linalg::SolverResult sor = sph::linalg::sor_solve(
+        matrix, rhs, sor_solution, sph::Real(1.5), sor_options);
+    check(sor.converged, "SOR converged");
+    check(sph::linalg::residual_norm(matrix, sor_solution, rhs) <
+              sph::Real(1e-6),
+          "SOR residual is small");
+    sph::Real sor_error = sph::Real(0);
+    for (sph::Size i = 0; i < exact.size(); ++i) {
+        const sph::Real error = std::fabs(sor_solution[i] - exact[i]);
+        if (error > sor_error) sor_error = error;
+    }
+    check(sor_error < sph::Real(1e-4), "SOR matches the exact solution");
 }
 
 void test_nonsymmetric_bicgstab() {

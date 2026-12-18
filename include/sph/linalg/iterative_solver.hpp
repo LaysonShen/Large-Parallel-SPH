@@ -288,6 +288,54 @@ inline SolverResult solve_sparse(
                         PreconditionerKind::Jacobi, options);
 }
 
+// Sequential Gauss-Seidel/SOR iteration for a general sparse matrix.
+inline SolverResult sor_solve(const Eigen::SparseMatrix<Real>& matrix,
+                              const std::vector<Real>& rhs,
+                              std::vector<Real>& solution,
+                              Real omega = Real(1.2),
+                              const SolverOptions& options = SolverOptions()) {
+    detail::validate(matrix, rhs, options);
+    if (!(omega > Real(0) && omega < Real(2))) {
+        throw std::invalid_argument("SOR omega must be in (0, 2)");
+    }
+    const Eigen::Index n = matrix.rows();
+    const Eigen::Map<const Eigen::VectorXd> b(
+        rhs.data(), static_cast<Eigen::Index>(rhs.size()));
+    Eigen::VectorXd x = Eigen::VectorXd::Zero(n);
+    const Real rhs_norm = b.norm() > Real(0) ? b.norm() : Real(1);
+    const Eigen::SparseMatrix<Real, Eigen::RowMajor> rows(matrix);
+
+    SolverResult result;
+    for (int iteration = 1; iteration <= options.max_iterations;
+         ++iteration) {
+        for (Eigen::Index i = 0; i < n; ++i) {
+            Real diagonal = Real(0);
+            Real off_diagonal = Real(0);
+            for (Eigen::SparseMatrix<Real, Eigen::RowMajor>::InnerIterator it(
+                     rows, i);
+                 it; ++it) {
+                if (it.col() == i) {
+                    diagonal = it.value();
+                } else {
+                    off_diagonal += it.value() * x[it.col()];
+                }
+            }
+            if (std::fabs(diagonal) < Real(1e-30)) {
+                throw std::runtime_error("SOR encountered a zero diagonal");
+            }
+            x[i] = (Real(1) - omega) * x[i] +
+                   omega * (b[i] - off_diagonal) / diagonal;
+        }
+        result.iterations = iteration;
+        result.residual_norm = (matrix * x - b).norm() / rhs_norm;
+        if (result.residual_norm <= options.relative_tolerance) {
+            result.converged = true;
+            break;
+        }
+    }
+    solution.assign(x.data(), x.data() + n);
+    return result;
+}
 inline Real residual_norm(const Eigen::SparseMatrix<Real>& matrix,
                           const std::vector<Real>& solution,
                           const std::vector<Real>& rhs) {
