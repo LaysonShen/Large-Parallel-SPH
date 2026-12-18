@@ -1868,6 +1868,58 @@ void test_dg_advection() {
 
 } // namespace
 
+void test_dg_density_filter() {
+    const sph::Domain domain(sph::Vec3(0, 0, 0), sph::Vec3(1, 1, 1),
+                             sph::Vec3i(0, 0, 0));
+    sph::physics::SphSolver<B>::Params params;
+    params.dimension = 2;
+    params.h = Real(0.2);
+    params.dg_density_filter = true;
+    params.dg_filter_strength = Real(1);
+    params.dg_cells_x = 2;
+    params.dg_cells_y = 2;
+    sph::physics::SphSolver<B> solver(domain, params);
+    sph::ParticleSet<B>& particles = solver.particles();
+    particles.resize(16);
+    Real mean_before = Real(0);
+    for (int j = 0; j < 4; ++j) {
+        for (int i = 0; i < 4; ++i) {
+            const sph::Size index = static_cast<sph::Size>(j * 4 + i);
+            particles.position[index] = sph::Vec3(
+                (static_cast<Real>(i) + Real(0.5)) / Real(4),
+                (static_cast<Real>(j) + Real(0.5)) / Real(4), Real(0));
+            particles.density[index] =
+                ((i + j) % 2 == 0) ? Real(1000) : Real(2000);
+            particles.mass[index] = Real(1);
+            particles.material[index] = sph::material_fluid;
+            mean_before += particles.density[index] / Real(16);
+        }
+    }
+    Real variance_before = Real(0);
+    for (sph::Size i = 0; i < particles.local_count; ++i) {
+        const Real delta = particles.density[i] - mean_before;
+        variance_before += delta * delta;
+    }
+
+    solver.apply_dg_density_filter(Real(0));
+
+    Real mean_after = Real(0);
+    for (sph::Size i = 0; i < particles.local_count; ++i) {
+        mean_after += particles.density[i] / Real(16);
+    }
+    Real variance_after = Real(0);
+    for (sph::Size i = 0; i < particles.local_count; ++i) {
+        const Real delta = particles.density[i] - mean_after;
+        variance_after += delta * delta;
+    }
+    check(variance_after < variance_before,
+          "DG density filter reduces within-cell variance");
+    check(std::fabs(mean_after - mean_before) < Real(1e-8),
+          "DG density filter preserves the mean");
+    check(std::fabs(particles.density[0] - Real(1500)) < Real(1e-8),
+          "DG density filter returns the cell average");
+}
+
 int main() {
     test_boundary_faces();
     test_discretization_parsing();
@@ -1880,6 +1932,7 @@ int main() {
     test_dg2d();
     test_dg2d_limiter();
     test_dg_sph_coupling();
+    test_dg_density_filter();
     test_force_history();
     test_aerodynamic_metrics();
     test_pressure_projection();

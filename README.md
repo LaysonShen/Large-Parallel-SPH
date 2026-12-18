@@ -156,6 +156,11 @@ max = 0.35 0.45 0
 | `gravity` | vec3 | `0 -9.81 0` | 体积力加速度 |
 | `density_scheme` | string | `summation` | `summation`、`continuity` 或 `mixed`（每 10 步用一次 summation 重置） |
 | `density_diffusion` | real | `0` | δ-SPH 密度扩散系数，用于抑制压力噪声 |
+| `dg_density_filter` | bool | `false` | 用二维 DG 平流过滤密度并回写粒子 |
+| `dg_filter_strength` | real | `0.5` | DG 过滤混合比例，范围 [0,1] |
+| `dg_cells_x` | int | `8` | DG 网格 x 方向单元数 |
+| `dg_cells_y` | int | `8` | DG 网格 y 方向单元数 |
+| `dg_velocity` | vec3 | `0 0 0` | DG 平流速度 |
 | `pressure_gradient_scheme` | string | `symmetric` | `symmetric`、`monaghan` 或 `riemann` |
 | `kinematic_viscosity` | real | `0` | 分子运动粘度 |
 | `viscosity_scheme` | string | `standard` | `standard`、`brookshaw` 或 `morris` |

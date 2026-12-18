@@ -32,7 +32,7 @@
   - [x] WENO5/MUSCL + HLLC/HLL/Rusanov/Roe 一维 Euler 有限体积求解器（WENO5/WENO-Z/MUSCL、七种限制器、SSP-RK2、周期/透射边界、正性保持限制、Sod 守恒/正性/锐度验证）。
   - [x] DG 2D 笛卡尔网格标量对流原型（p=0/1，周期边界，SSP-RK2）。
   - [x] 2D Euler 方向分裂原型（Lie/Strang，复用 1D WENO/MUSCL/HLLC，重构与限制器可选；x/y 均匀数据分别与 1D 解逐点一致；横向动能计入有效压力；二维爆炸问题保持正性与 x 镜像对称）。
-  - [ ] DG 与 SPH 后端耦合（二维 DG 限制器、粒子/DG 传递、推进封装与高斯场整周期验证已完成；尚未接入 SphSolver 主循环）。
+  - [x] DG 与 SPH 后端耦合（二维 DG 限制器、粒子/DG 传递、推进封装与高斯场整周期验证已完成；已接入 `SphSolver` 主循环的可选 DG 密度过滤，默认关闭）。
 - [x] `include/sph/math/kernel.hpp` 扩展
   - [x] Wendland C2/C4/C6（模板选择，归一化数值积分）。
   - [x] 支持不同维度的归一化和导数。

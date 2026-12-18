@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <vector>
 
 #include "sph/backend/host_buffer.hpp"
 #include "sph/boundary/boundary_conditions.hpp"
@@ -13,6 +14,7 @@
 #include "sph/comm/comm.hpp"
 #include "sph/core/vec3.hpp"
 #include "sph/data/particle_set.hpp"
+#include "sph/math/dg_sph_coupling.hpp"
 #include "sph/math/discretization.hpp"
 #include "sph/math/kernel.hpp"
 #include "sph/math/viscosity.hpp"
@@ -76,6 +78,11 @@ public:
         linalg::SolverKind implicit_viscosity_solver;
         linalg::PreconditionerKind implicit_viscosity_preconditioner;
         linalg::SolverOptions implicit_viscosity_options;
+        bool dg_density_filter;
+        Real dg_filter_strength;
+        int dg_cells_x;
+        int dg_cells_y;
+        Vec3 dg_velocity;
         bool implicit_pressure;
         linalg::SolverKind implicit_pressure_solver;
         linalg::PreconditionerKind implicit_pressure_preconditioner;
@@ -102,7 +109,9 @@ public:
               implicit_viscosity_solver(linalg::SolverKind::BiCGSTAB),
               implicit_viscosity_preconditioner(
                   linalg::PreconditionerKind::IluZero),
-              implicit_viscosity_options(), implicit_pressure(false),
+              implicit_viscosity_options(), dg_density_filter(false),
+              dg_filter_strength(Real(0.5)), dg_cells_x(8), dg_cells_y(8),
+              dg_velocity(), implicit_pressure(false),
               implicit_pressure_solver(linalg::SolverKind::BiCGSTAB),
               implicit_pressure_preconditioner(
                   linalg::PreconditionerKind::IluZero),
@@ -141,6 +150,7 @@ public:
     void step(Real dt) {
         rebuild_cells();
         compute_density(dt);
+        if (params_.dg_density_filter) apply_dg_density_filter(dt);
         compute_pressure();
         compute_acceleration();
         integrate(dt);
@@ -172,6 +182,49 @@ public:
         enforce_domain();
     }
 
+    // Optional main-loop coupling: deposit the particle density on a DG grid,
+    // advance it, and blend the interpolated field back.  DG storage is
+    // host-only, so particle data crosses the backend boundary through
+    // HostBuffer while the SPH loops stay backend-native.
+    void apply_dg_density_filter(Real dt) {
+        const Real strength = params_.dg_filter_strength < Real(0)
+                                  ? Real(0)
+                                  : (params_.dg_filter_strength > Real(1)
+                                         ? Real(1)
+                                         : params_.dg_filter_strength);
+        if (strength <= Real(0) || params_.dimension < 2 ||
+            params_.dg_cells_x <= 0 || params_.dg_cells_y <= 0 ||
+            particles_.local_count == 0) {
+            return;
+        }
+        const Real dx = (domain_.upper.x - domain_.lower.x) /
+                        static_cast<Real>(params_.dg_cells_x);
+        const Real dy = (domain_.upper.y - domain_.lower.y) /
+                        static_cast<Real>(params_.dg_cells_y);
+        if (!(dx > Real(0)) || !(dy > Real(0))) return;
+
+        const Size n = particles_.local_count;
+        backend::HostBuffer<Backend, Vec3> positions(particles_.position, false);
+        backend::HostBuffer<Backend, Real> densities(particles_.density, true);
+        std::vector<Vec3> dg_positions;
+        std::vector<Real> dg_values;
+        dg_positions.reserve(n);
+        dg_values.reserve(n);
+        for (Size i = 0; i < n; ++i) {
+            dg_positions.push_back(positions[i] - domain_.lower);
+            dg_values.push_back(densities[i]);
+        }
+        math::DgSphCoupler dg(params_.dg_cells_x, params_.dg_cells_y, dx, dy,
+                              params_.dg_velocity, 1);
+        const std::vector<Real> filtered =
+            dg.advect(dg_positions, dg_values, dt, 1);
+        for (Size i = 0; i < n; ++i) {
+            if (filtered[i] > Real(0)) {
+                densities[i] = (Real(1) - strength) * densities[i] +
+                               strength * filtered[i];
+            }
+        }
+    }
     Real recommended_dt(Real dt_max) const {
         const Size n = particles_.local_count;
         if (n == 0) return dt_max;

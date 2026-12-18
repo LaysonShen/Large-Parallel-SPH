@@ -123,6 +123,13 @@ int run(const std::string& path) {
         cfg.real("turbulence_sigma_nu", scene.params.turbulence_sigma_nu);
     scene.params.wall_function_enabled =
         cfg.boolean("wall_function", false);
+    scene.params.dg_density_filter =
+        cfg.boolean("dg_density_filter", false);
+    scene.params.dg_filter_strength =
+        cfg.real("dg_filter_strength", sph::Real(0.5));
+    scene.params.dg_cells_x = cfg.integer("dg_cells_x", 8);
+    scene.params.dg_cells_y = cfg.integer("dg_cells_y", 8);
+    scene.params.dg_velocity = cfg.vec3("dg_velocity", sph::Vec3());
     scene.params.wall_function.kappa =
         cfg.real("wall_function_kappa", scene.params.wall_function.kappa);
     scene.params.wall_function.intercept =
