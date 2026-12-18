@@ -115,7 +115,7 @@
   - [x] Smagorinsky（LES 粘性已接入动量方程的等效人工粘性）。
   - [x] WALE。
   - [x] Dynamic Smagorinsky 系数与涡粘切片。
-  - [ ] 过滤尺度与 SPH 支撑半径的关系。
+  - [x] 过滤尺度与 SPH 支撑半径的关系（LES 过滤尺度不小于核支撑半径，并在求解器中统一生效）。
 - [ ] `include/sph/turbulence/rans.hpp`
   - [x] Spalart-Allmaras 涡粘与源项切片。
   - [x] DDES 屏蔽函数与长度尺度。

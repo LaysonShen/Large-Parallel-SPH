@@ -1343,6 +1343,12 @@ void test_wale() {
     check(stronger.turbulent_viscosity(shear) >
               model.turbulent_viscosity(shear),
           "WALE viscosity grows with the model coefficient");
+    check(les_filter_width(Real(0.1), Real(0.4)) == Real(0.4),
+          "LES filter width is at least the kernel support");
+    check(les_filter_width(Real(0.8), Real(0.4)) == Real(0.8),
+          "LES filter width keeps a larger request");
+    check(les_filter_width(Real(0), Real(0.4)) == Real(0.4),
+          "LES filter width falls back to the support radius");
 }
 void test_rans_models() {
     using namespace sph::turbulence;

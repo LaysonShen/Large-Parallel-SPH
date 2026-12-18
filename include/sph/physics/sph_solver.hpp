@@ -22,6 +22,7 @@
 #include "sph/physics/pressure_projection.hpp"
 #include "sph/turbulence/smagorinsky.hpp"
 #include "sph/turbulence/dynamic_smagorinsky.hpp"
+#include "sph/turbulence/filter_width.hpp"
 #include "sph/turbulence/turbulence_models.hpp"
 #include "sph/turbulence/wale.hpp"
 
@@ -394,7 +395,8 @@ private:
             }
 
             const math::CubicSpline kernel(h, dimension);
-            const Vec3 pi = pos(i);
+            const Real les_width = turbulence::les_filter_width(
+                les_model.filter_width, kernel.support_radius());            const Vec3 pi = pos(i);
             const Vec3 vi = vel(i);
             const Real rhoi = density(i) > rho_floor ? density(i) : rho_floor;
             const Real pi_p = pressure(i);
@@ -442,13 +444,19 @@ private:
                 Real nu_t = Real(0);
                 if (les_enabled &&
                     turbulence_model == turbulence::TurbulenceModel::Inviscid) {
-                    nu_t = les_model.turbulent_viscosity(gradient);
+                    turbulence::SmagorinskyModel model = les_model;
+                    model.filter_width = les_width;
+                    nu_t = model.turbulent_viscosity(gradient);
                 } else if (turbulence_model ==
                            turbulence::TurbulenceModel::Smagorinsky) {
-                    nu_t = les_model.turbulent_viscosity(gradient);
+                    turbulence::SmagorinskyModel model = les_model;
+                    model.filter_width = les_width;
+                    nu_t = model.turbulent_viscosity(gradient);
                 } else if (turbulence_model ==
                            turbulence::TurbulenceModel::Wale) {
-                    nu_t = wale_model.turbulent_viscosity(gradient);
+                    turbulence::WaleModel model = wale_model;
+                    model.filter_width = les_width;
+                    nu_t = model.turbulent_viscosity(gradient);
                 } else if (turbulence_model ==
                            turbulence::TurbulenceModel::DynamicSmagorinsky) {
                     Vec3 filtered_velocity;
@@ -483,10 +491,12 @@ private:
                                             resolved_outer.m[a][b];
                         }
                     }
-                    const Real coefficient = dynamic_model.coefficient(
+                    turbulence::DynamicSmagorinskyModel model =
+                        dynamic_model;
+                    model.filter_width = les_width;
+                    const Real coefficient = model.coefficient(
                         leonard, gradient, gradient);
-                    nu_t = dynamic_model.turbulent_viscosity(gradient,
-                                                            coefficient);
+                    nu_t = model.turbulent_viscosity(gradient, coefficient);
                 } else if (turbulence_model ==
                            turbulence::TurbulenceModel::SpalartAllmaras) {
                     nu_t = sa_model.eddy_viscosity(sa_nu_tilde);
