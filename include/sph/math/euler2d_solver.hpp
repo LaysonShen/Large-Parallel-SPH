@@ -26,9 +26,12 @@ public:
     Euler2dSolver(int nx, int ny, Real length_x, Real length_y,
                   Real gamma = Real(1.4), EulerFlux flux = EulerFlux::Hllc,
                   EulerBoundary boundary = EulerBoundary::Transmissive,
-                  Splitting splitting = Splitting::Lie)
+                  Splitting splitting = Splitting::Lie,
+                  EulerReconstruction reconstruction = EulerReconstruction::Weno5,
+                  FluxLimiter limiter = FluxLimiter::Minmod)
         : nx_(nx), ny_(ny), lx_(length_x), ly_(length_y), gamma_(gamma),
           flux_(flux), boundary_(boundary), splitting_(splitting),
+          reconstruction_(reconstruction), limiter_(limiter),
           cells_(static_cast<std::size_t>(nx * ny)) {
         if (nx < 8 || ny < 8)
             throw std::invalid_argument("Euler2dSolver needs at least 8 cells per axis");
@@ -44,6 +47,10 @@ public:
     Real dy() const { return ly_ / static_cast<Real>(ny_); }
     Splitting splitting() const { return splitting_; }
     void set_splitting(Splitting value) { splitting_ = value; }
+    EulerReconstruction reconstruction() const { return reconstruction_; }
+    void set_reconstruction(EulerReconstruction value) { reconstruction_ = value; }
+    FluxLimiter limiter() const { return limiter_; }
+    void set_limiter(FluxLimiter value) { limiter_ = value; }
 
     PrimitiveState2D primitive(int i, int j) const {
         return cells_[index(i, j)];
@@ -74,7 +81,8 @@ private:
 
     void sweep_x(Real dt, bool high_order) {
         for (int j = 0; j < ny_; ++j) {
-            Euler1dSolver line(nx_, lx_, gamma_, flux_, boundary_);
+            Euler1dSolver line(nx_, lx_, gamma_, flux_, boundary_,
+                              reconstruction_, limiter_);
             for (int i = 0; i < nx_; ++i) {
                 const PrimitiveState2D& cell = cells_[index(i, j)];
                 PrimitiveState state;
@@ -96,7 +104,8 @@ private:
 
     void sweep_y(Real dt, bool high_order) {
         for (int i = 0; i < nx_; ++i) {
-            Euler1dSolver line(ny_, ly_, gamma_, flux_, boundary_);
+            Euler1dSolver line(ny_, ly_, gamma_, flux_, boundary_,
+                              reconstruction_, limiter_);
             for (int j = 0; j < ny_; ++j) {
                 const PrimitiveState2D& cell = cells_[index(i, j)];
                 PrimitiveState state;
@@ -124,6 +133,8 @@ private:
     EulerFlux flux_;
     EulerBoundary boundary_;
     Splitting splitting_;
+    EulerReconstruction reconstruction_;
+    FluxLimiter limiter_;
     std::vector<PrimitiveState2D> cells_;
 };
 

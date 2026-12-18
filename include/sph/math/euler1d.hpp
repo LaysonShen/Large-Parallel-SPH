@@ -238,6 +238,31 @@ SPH_HD inline EulerState hllc_flux(const EulerState& left,
     const EulerState flux_left = euler_physical_flux(left, gamma);
     const EulerState flux_right = euler_physical_flux(right, gamma);
 
+    Real scale = s_left < Real(0) ? -s_left : s_left;
+    const Real right_scale = s_right < Real(0) ? -s_right : s_right;
+    if (right_scale > scale) scale = right_scale;
+    if (scale < Real(1)) scale = Real(1);
+    const Real gap_left = s_left - contact;
+    const Real gap_right = s_right - contact;
+    if (!(s_left < contact) || !(contact < s_right) ||
+        !(gap_left > Real(1e-12) * scale) ||
+        !(gap_right > Real(1e-12) * scale)) {
+        const Real left_speed =
+            (pl.velocity < Real(0) ? -pl.velocity : pl.velocity) +
+            euler_sound_speed(pl, gamma);
+        const Real right_speed =
+            (pr.velocity < Real(0) ? -pr.velocity : pr.velocity) +
+            euler_sound_speed(pr, gamma);
+        const Real alpha = left_speed > right_speed ? left_speed : right_speed;
+        EulerState result;
+        result.density = Real(0.5) * (flux_left.density + flux_right.density) -
+                         Real(0.5) * alpha * (right.density - left.density);
+        result.momentum = Real(0.5) * (flux_left.momentum + flux_right.momentum) -
+                          Real(0.5) * alpha * (right.momentum - left.momentum);
+        result.energy = Real(0.5) * (flux_left.energy + flux_right.energy) -
+                        Real(0.5) * alpha * (right.energy - left.energy);
+        return result;
+    }
     if (s_left >= Real(0)) return flux_left;
     if (contact >= Real(0)) {
         const Real factor =

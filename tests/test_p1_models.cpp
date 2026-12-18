@@ -760,6 +760,48 @@ void test_euler2d_directional_split() {
     }
     check(strang_matches,
           "Strang splitting reduces to two half steps on y-uniform data");
+
+    Euler2dSolver muscl_grid(nx, ny, Real(1), Real(0.16), gamma, EulerFlux::Hllc,
+                             EulerBoundary::Transmissive, Splitting::Lie,
+                             EulerReconstruction::Muscl, FluxLimiter::Minmod);
+    Euler1dSolver muscl_reference(nx, Real(1), gamma, EulerFlux::Hllc,
+                                  EulerBoundary::Transmissive,
+                                  EulerReconstruction::Muscl,
+                                  FluxLimiter::Minmod);
+    for (int i = 0; i < nx; ++i) {
+        const Real x = (static_cast<Real>(i) + Real(0.5)) * muscl_grid.dx();
+        PrimitiveState2D state2d;
+        PrimitiveState state1d;
+        if (x < Real(0.5)) {
+            state2d.density = state1d.density = Real(1);
+            state2d.velocity_x = state1d.velocity = Real(0);
+            state2d.velocity_y = Real(0);
+            state2d.pressure = state1d.pressure = Real(1);
+        } else {
+            state2d.density = state1d.density = Real(0.125);
+            state2d.velocity_x = state1d.velocity = Real(0);
+            state2d.velocity_y = Real(0);
+            state2d.pressure = state1d.pressure = Real(0.1);
+        }
+        for (int j = 0; j < ny; ++j) muscl_grid.set_primitive(i, j, state2d);
+        muscl_reference.set_primitive(i, state1d);
+    }
+    for (int step = 0; step < 100; ++step) {
+        muscl_grid.step(dt, true);
+        muscl_reference.step(dt, true);
+    }
+    bool muscl_matches = true;
+    for (int i = 0; i < nx; ++i) {
+        const PrimitiveState2D two = muscl_grid.primitive(i, ny / 2);
+        const PrimitiveState one = muscl_reference.primitive(i);
+        muscl_matches =
+            muscl_matches &&
+            std::fabs(two.density - one.density) < Real(1e-12) &&
+            std::fabs(two.velocity_x - one.velocity) < Real(1e-12) &&
+            std::fabs(two.pressure - one.pressure) < Real(1e-12);
+    }
+    check(muscl_matches,
+          "2D MUSCL matches the 1D MUSCL solver on y-uniform data");
 }
 void test_euler2d_two_dimensional_blast() {
     using namespace sph::math;

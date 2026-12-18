@@ -66,18 +66,31 @@ public:
     void step(Real dt, bool high_order = true) {
         if (!(dt > Real(0))) throw std::invalid_argument("Euler1dSolver dt must be positive");
         right_hand_side(state_, stage_, high_order);
-        advance(state_, stage_, dt, next_);
-        if (!all_admissible(next_)) {
-            ++fallback_count_;
-            right_hand_side(state_, stage_, false);
-            advance(state_, stage_, dt, next_);
-        }
+        advance_limited(state_, stage_, dt, next_);
         right_hand_side(next_, stage_, high_order);
         combine(state_, next_, stage_, dt, candidate_);
-        if (!all_admissible(candidate_)) {
+        for (int i = 0; i < cells_; ++i) {
+            const std::size_t k = static_cast<std::size_t>(i);
+            if (admissible(candidate_[k])) continue;
             ++fallback_count_;
-            right_hand_side(next_, stage_, false);
-            combine(state_, next_, stage_, dt, candidate_);
+            Real theta = Real(0.5);
+            bool accepted = false;
+            for (int attempt = 0; attempt < 50; ++attempt) {
+                EulerState blended;
+                blended.density = (Real(1) - theta) * state_[k].density +
+                                  theta * candidate_[k].density;
+                blended.momentum = (Real(1) - theta) * state_[k].momentum +
+                                   theta * candidate_[k].momentum;
+                blended.energy = (Real(1) - theta) * state_[k].energy +
+                                 theta * candidate_[k].energy;
+                if (admissible(blended)) {
+                    candidate_[k] = blended;
+                    accepted = true;
+                    break;
+                }
+                theta *= Real(0.5);
+            }
+            if (!accepted) candidate_[k] = state_[k];
         }
         for (int i = 0; i < cells_; ++i) {
             const std::size_t k = static_cast<std::size_t>(i);
@@ -85,7 +98,6 @@ public:
             repair(state_[k]);
         }
     }
-
     bool admissible(const EulerState& value) const {
         if (!(value.density > Real(1e-12))) return false;
         const PrimitiveState primitive = euler_primitive(value, gamma_);
@@ -112,7 +124,7 @@ private:
     PrimitiveState reconstructed(int cell, bool left_biased) const {
         if (reconstruction_ == EulerReconstruction::Muscl) {
             const PrimitiveState left = primitive(sample_index(cell - 1));
-            const PrimitiveState center = primitive(cell);
+            const PrimitiveState center = primitive(sample_index(cell));
             const PrimitiveState right = primitive(sample_index(cell + 1));
             const LinearReconstruction rho = limit_linear(
                 left.density, center.density, right.density, limiter_);
@@ -176,13 +188,30 @@ private:
         }
     }
 
-    void advance(const std::vector<EulerState>& base,
-                 const std::vector<EulerState>& rhs, Real dt,
-                 std::vector<EulerState>& out) const {
+    void advance_limited(const std::vector<EulerState>& base,
+                         const std::vector<EulerState>& rhs, Real dt,
+                         std::vector<EulerState>& out) {
         for (std::size_t k = 0; k < base.size(); ++k) {
             out[k].density = base[k].density + dt * rhs[k].density;
             out[k].momentum = base[k].momentum + dt * rhs[k].momentum;
             out[k].energy = base[k].energy + dt * rhs[k].energy;
+            if (admissible(out[k])) continue;
+            ++fallback_count_;
+            Real theta = Real(0.5);
+            bool accepted = false;
+            for (int attempt = 0; attempt < 50; ++attempt) {
+                EulerState trial;
+                trial.density = base[k].density + theta * dt * rhs[k].density;
+                trial.momentum = base[k].momentum + theta * dt * rhs[k].momentum;
+                trial.energy = base[k].energy + theta * dt * rhs[k].energy;
+                if (admissible(trial)) {
+                    out[k] = trial;
+                    accepted = true;
+                    break;
+                }
+                theta *= Real(0.5);
+            }
+            if (!accepted) out[k] = base[k];
         }
     }
 
