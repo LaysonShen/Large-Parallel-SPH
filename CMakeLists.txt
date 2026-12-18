@@ -205,5 +205,5 @@ endif()
 
 if(SPH_BUILD_EXAMPLES)
     # Examples are plain files, nothing to compile; keep them visible in IDEs.
-    target_sources(sph-sim PRIVATE examples/dam_break.cfg examples/dam_break_3d.cfg examples/sphere_obstacle_3d.cfg)
+    target_sources(sph-sim PRIVATE examples/dam_break.cfg examples/dam_break_3d.cfg examples/sphere_obstacle_3d.cfg examples/cylinder_flow.cfg)
 endif()

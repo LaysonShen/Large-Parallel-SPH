@@ -48,6 +48,7 @@
 #include "sph/turbulence/wale.hpp"
 #include "sph/preprocess/geometry.hpp"
 #include "sph/preprocess/lattice.hpp"
+#include "sph/preprocess/naca0012.hpp"
 #include "sph/preprocess/scene_builder.hpp"
 #include "sph/sim/distributed_simulation.hpp"
 #include "sph/sim/scenes.hpp"

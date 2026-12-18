@@ -131,14 +131,14 @@ max = 0.35 0.45 0
 - `[section]` 会给后续键加上前缀，例如 `[fluid] min = ...` 等价于 `fluid.min = ...`。
 - 向量用空格分隔：`x y z`；允许只写 1 或 2 个分量，未写的分量保持默认值。
 - 布尔值支持 `true/false`、`1/0`、`yes/no`、`on/off`。
-- `scene` 选择场景；当前支持 `dam_break` 和 `sphere_obstacle`。
+- `scene` 选择场景；当前支持 `dam_break`、`sphere_obstacle` 和 `cylinder_flow`。
 
 ### 参数表
 
 | 键 | 类型 | 默认值 | 说明 |
 |----|------|--------|------|
-| `scene` | string | `dam_break` | 场景：`dam_break` 或 `sphere_obstacle` |
-| `dimension` | int | `2` | 维度：1、2、3；`sphere_obstacle` 只支持 3D |
+| `scene` | string | `dam_break` | 场景：`dam_break`、`sphere_obstacle` 或 `cylinder_flow` |
+| `dimension` | int | `2` | 维度：1、2、3；`sphere_obstacle` 只支持 3D，`cylinder_flow` 只支持 2D |
 | `spacing` | real | `0.02` | 粒子间距；同时决定粒子质量 `m = rho0 * spacing^dimension` |
 | `h` | real | `2 * spacing` | 光滑长度；核支撑半径为 `2h` |
 | `rho0` | real | `1000` | 静止密度 |
@@ -168,8 +168,10 @@ max = 0.35 0.45 0
 | `sa_wall_distance` | real | `h` | SA/DDES 壁面距离 |
 | `ddes_delta` | real | `h` | DDES 过滤尺度 |
 | `ddes_c_des` | real | `0.65` | DDES 长度尺度系数 |
-| `obstacle_center` | vec3 | 计算域中心 | `sphere_obstacle` 球心 |
+| `obstacle_center` | vec3 | 计算域中心 | `sphere_obstacle` 球心 / `cylinder_flow` 圆心 |
 | `obstacle_radius` | real | 最小边长的 15% | `sphere_obstacle` 半径 |
+| `obstacle_diameter` | real | `0.1` | `cylinder_flow` 圆柱直径 |
+| `inflow_velocity` | vec3 | `1 0 0` | `cylinder_flow` 初始来流速度 |
 | `steps` | int | `500` | 时间步数 |
 | `dt` | real | `0` | 时间步长；`<= 0` 表示自动 |
 | `dt_max` | real | `1e-4` | 自动时间步的上限 |

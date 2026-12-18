@@ -297,6 +297,25 @@ TEST(sphere_obstacle_scene_builds) {
     CHECK(scene.particles.size() > 0);
     CHECK(scene.domain.extent().z > Real(0));
 }
+TEST(cylinder_flow_smoke_test) {
+    std::istringstream in(
+        "scene = cylinder_flow\n"
+        "dimension = 2\n"
+        "spacing = 0.05\n"
+        "h = 0.1\n"
+        "rho0 = 1000\n"
+        "domain_min = 0 -0.5 0\n"
+        "domain_max = 1.0 0.5 0\n"
+        "periodic = 0 0 0\n"
+        "obstacle_diameter = 0.1\n"
+        "obstacle_center = 0.3 0 0\n"
+        "inflow_velocity = 1 0 0\n"
+        "boundary_layers = 1\n");
+    const sph::io::Config cfg = sph::io::Config::parse(in);
+    const auto scene = sph::sim::make_scene<B>(cfg);
+    CHECK(scene.particles.size() > 0);
+    CHECK(scene.domain.axis_active(0));
+}
 TEST(dam_break_smoke_test) {
     std::istringstream in(
         "dimension = 2\n"

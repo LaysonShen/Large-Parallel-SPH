@@ -206,11 +206,99 @@ Scene<Backend> make_sphere_obstacle(const io::Config& cfg) {
     return scene;
 }
 
+// 2D flow past a circular cylinder in a long rectangular domain.  The
+// cylinder is a dynamic-boundary shell and the fluid is initialized with a
+// uniform inflow velocity.
+template <class Backend>
+Scene<Backend> make_cylinder_flow(const io::Config& cfg) {
+    const int dimension = cfg.integer("dimension", 2);
+    if (dimension != 2) {
+        throw std::runtime_error("cylinder_flow scene requires dimension = 2");
+    }
+
+    const Real spacing = cfg.real("spacing", Real(0.02));
+    const Real h = cfg.real("h", Real(2) * spacing);
+    const Real rho0 = cfg.real("rho0", Real(1000));
+    const Real diameter = cfg.real("obstacle_diameter", Real(0.1));
+    if (!(diameter > Real(0))) {
+        throw std::runtime_error("obstacle_diameter must be positive");
+    }
+    const Real radius = Real(0.5) * diameter;
+    const Vec3 lo = cfg.vec3("domain_min",
+                             Vec3(Real(0), -Real(7.5) * diameter, Real(0)));
+    const Vec3 hi = cfg.vec3("domain_max",
+                            Vec3(Real(20) * diameter, Real(7.5) * diameter,
+                                 Real(0)));
+    const Vec3i periodic = cfg.vec3i("periodic", Vec3i(0, 0, 0));
+    const int layers = std::max(1, cfg.integer("boundary_layers", 2));
+    const Real wall_thickness = Real(layers) * spacing;
+    const Vec3 center = cfg.vec3("obstacle_center",
+                                Vec3(Real(5) * diameter, Real(0), Real(0)));
+    const Vec3 inflow = cfg.vec3("inflow_velocity", Vec3(Real(1), Real(0), Real(0)));
+
+    Scene<Backend> scene;
+    scene.domain = Domain(lo, hi, periodic);
+    const Domain domain = scene.domain;
+
+    auto is_wall = [&](const Vec3& p) {
+        for (int axis = 0; axis < 3; ++axis) {
+            if (!domain.axis_active(axis) || domain.is_periodic(axis)) continue;
+            const Real c = detail::axis_coord(p, axis);
+            const Real l = detail::axis_coord(lo, axis);
+            const Real u = detail::axis_coord(hi, axis);
+            if (c < l + wall_thickness || c > u - wall_thickness) return true;
+        }
+        return false;
+    };
+
+    const preprocess::BoxRegion domain_box(lo, hi);
+    const std::vector<Vec3> lattice =
+        preprocess::generate_lattice(domain_box, spacing, 2, lo);
+
+    std::vector<Vec3> boundary_positions;
+    for (Size i = 0; i < lattice.size(); ++i) {
+        if (is_wall(lattice[i])) boundary_positions.push_back(lattice[i]);
+    }
+
+    const preprocess::CylinderRegion outer(
+        center, radius, spacing, 2);
+    const preprocess::CylinderRegion inner(
+        center, std::max(Real(0), radius - wall_thickness), spacing, 2);
+    const std::vector<Vec3> cylinder_boundary =
+        radius > wall_thickness
+            ? preprocess::generate_shell_lattice(outer, inner, spacing, 2, lo)
+            : preprocess::generate_lattice(outer, spacing, 2, lo);
+    boundary_positions.insert(boundary_positions.end(),
+                              cylinder_boundary.begin(),
+                              cylinder_boundary.end());
+
+    std::vector<Vec3> fluid_positions;
+    for (Size i = 0; i < lattice.size(); ++i) {
+        const Vec3 p = lattice[i];
+        if (is_wall(p)) continue;
+        const Vec3 d = p - center;
+        if (d.x * d.x + d.y * d.y <
+            (radius + Real(0.5) * spacing) * (radius + Real(0.5) * spacing)) {
+            continue;
+        }
+        fluid_positions.push_back(p);
+    }
+
+    scene.particles = preprocess::build_particles<Backend>(
+        fluid_positions, boundary_positions, spacing, rho0, 2);
+    {
+        backend::HostBuffer<Backend, Vec3> velocity(scene.particles.velocity, true);
+        for (Size i = 0; i < fluid_positions.size(); ++i) velocity[i] = inflow;
+    }
+    detail::configure_params(scene, cfg, 2, h, rho0);
+    return scene;
+}
 template <class Backend>
 Scene<Backend> make_scene(const io::Config& cfg) {
     const std::string name = cfg.string("scene", "dam_break");
     if (name == "dam_break") return make_dam_break<Backend>(cfg);
     if (name == "sphere_obstacle") return make_sphere_obstacle<Backend>(cfg);
+    if (name == "cylinder_flow") return make_cylinder_flow<Backend>(cfg);
     throw std::runtime_error("unknown scene '" + name + "'");
 }
 

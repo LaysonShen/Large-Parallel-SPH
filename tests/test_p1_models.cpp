@@ -182,6 +182,27 @@ void test_viscosity_schemes() {
     check(parse_viscosity_scheme("morris") == ViscosityScheme::Morris,
           "Morris viscosity scheme parses");
 }
+void test_naca0012() {
+    using namespace sph::preprocess;
+    check(naca4_thickness(Real(0), Real(0.12)) == Real(0),
+          "NACA thickness vanishes at the leading edge");
+    check(naca4_thickness(Real(1), Real(0.12)) < Real(1e-12),
+          "NACA thickness closes at the trailing edge");
+    Real max_thickness = Real(0);
+    for (int i = 1; i < 100; ++i) {
+        const Real x = static_cast<Real>(i) / Real(100);
+        const Real total = Real(2) * naca4_thickness(x, Real(0.12));
+        if (total > max_thickness) max_thickness = total;
+    }
+    check(max_thickness > Real(0.119) && max_thickness < Real(0.121),
+          "NACA0012 maximum thickness is 12 percent chord");
+    const std::vector<sph::Vec3> surface = naca0012_surface(50, Real(1));
+    check(surface.size() == 98, "NACA0012 surface omits duplicated edge points");
+    for (sph::Size i = 0; i < surface.size(); ++i) {
+        check(std::isfinite(surface[i].x) && std::isfinite(surface[i].y),
+              "NACA0012 surface coordinates are finite");
+    }
+}
 void test_wall_function() {
     using namespace sph::boundary;
     WallFunction wall;
@@ -730,6 +751,7 @@ int main() {
     test_weno5();
     test_flux_limiters();
     test_more_limiters();
+    test_naca0012();
     test_wall_function();
     test_mat3();
     test_dynamic_smagorinsky();
