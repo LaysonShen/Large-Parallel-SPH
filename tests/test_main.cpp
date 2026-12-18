@@ -724,7 +724,65 @@ TEST(cylinder_flow_force_smoke) {
     CHECK(std::isfinite(cl));
     CHECK(cd > Real(0));
     CHECK(std::fabs(cl) < std::fabs(cd));
-}TEST(dam_break_smoke_test) {
+}TEST(dam_break_convergence) {
+    struct Metrics {
+        Real front;
+        Real energy;
+    };
+    auto run = [](Real spacing) {
+        std::ostringstream text;
+        text << "dimension = 2\n"
+             << "spacing = " << spacing << "\n"
+             << "h = " << Real(2) * spacing << "\n"
+             << "rho0 = 1000\n"
+             << "c0 = 10\n"
+             << "gamma = 7\n"
+             << "alpha = 0.1\n"
+             << "restitution = 0.3\n"
+             << "domain_min = 0 0 0\n"
+             << "domain_max = 0.2 0.2 0\n"
+             << "periodic = 0 0 0\n"
+             << "gravity = 0 -9.81 0\n"
+             << "fluid_min = 0.06 0.06 0\n"
+             << "fluid_max = 0.12 0.14 0\n"
+             << "boundary_layers = 2\n";
+        std::istringstream in(text.str());
+        const sph::io::Config cfg = sph::io::Config::parse(in);
+        auto scene = sph::sim::make_dam_break<B>(cfg);
+        sph::physics::SphSolver<B> solver(scene.domain, scene.params);
+        solver.particles() = scene.particles;
+        const Real dt = Real(0.2) * spacing;
+        const int steps = static_cast<int>(Real(0.02) / dt + Real(0.5));
+        for (int step = 0; step < steps; ++step) solver.step(dt);
+
+        auto position = solver.particles().position;
+        auto velocity = solver.particles().velocity;
+        auto mass = solver.particles().mass;
+        auto material = solver.particles().material;
+        sph::backend::HostBuffer<B, Vec3> pos(position, false);
+        sph::backend::HostBuffer<B, Vec3> vel(velocity, false);
+        sph::backend::HostBuffer<B, Real> m(mass, false);
+        sph::backend::HostBuffer<B, sph::Index> mat(material, false);
+        Metrics result{Real(0), Real(0)};
+        for (sph::Size i = 0; i < solver.particles().local_count; ++i) {
+            if (mat[i] != sph::material_fluid) continue;
+            if (pos[i].x > result.front) result.front = pos[i].x;
+            result.energy += Real(0.5) * m[i] * sph::norm2(vel[i]);
+        }
+        return result;
+    };
+    const Metrics coarse = run(Real(0.02));
+    const Metrics middle = run(Real(0.01));
+    const Metrics fine = run(Real(0.005));
+    const Real front_gap1 = std::fabs(middle.front - coarse.front);
+    const Real front_gap2 = std::fabs(fine.front - middle.front);
+    const Real energy_gap1 = std::fabs(middle.energy - coarse.energy);
+    const Real energy_gap2 = std::fabs(fine.energy - middle.energy);
+    CHECK(front_gap2 < front_gap1);
+    CHECK(energy_gap2 < energy_gap1);
+}
+
+TEST(dam_break_smoke_test) {
     std::istringstream in(
         "dimension = 2\n"
         "spacing = 0.02\n"
