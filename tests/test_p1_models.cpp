@@ -182,6 +182,40 @@ void test_viscosity_schemes() {
     check(parse_viscosity_scheme("morris") == ViscosityScheme::Morris,
           "Morris viscosity scheme parses");
 }
+void test_running_statistics_and_spectrum() {
+    sph::turbulence::RunningStatistics stats;
+    stats.add(Real(1));
+    stats.add(Real(2));
+    stats.add(Real(3));
+    stats.add(Real(4));
+    check(std::fabs(stats.mean - Real(2.5)) < Real(1e-12),
+          "running mean is exact");
+    check(std::fabs(stats.variance() - Real(5) / Real(3)) < Real(1e-12),
+          "running variance is exact");
+    check(std::fabs(stats.rms() - std::sqrt(Real(5) / Real(3))) < Real(1e-12),
+          "running RMS is the square root of variance");
+
+    const int n = 64;
+    std::vector<Real> velocity(static_cast<sph::Size>(n));
+    const Real pi = Real(3.14159265358979323846);
+    for (int i = 0; i < n; ++i) {
+        velocity[static_cast<sph::Size>(i)] =
+            std::sin(Real(2) * pi * static_cast<Real>(i) / static_cast<Real>(n));
+    }
+    const std::vector<Real> spectrum =
+        sph::turbulence::turbulence_energy_spectrum_1d(velocity);
+    check(spectrum.size() == static_cast<sph::Size>(n / 2 + 1),
+          "energy spectrum has the one-sided size");
+    sph::Size peak = 0;
+    for (sph::Size k = 1; k < spectrum.size(); ++k) {
+        if (spectrum[k] > spectrum[peak]) peak = k;
+    }
+    check(peak == 1, "a pure sine has its spectral peak at mode one");
+    Real total = Real(0);
+    for (sph::Size k = 0; k < spectrum.size(); ++k) total += spectrum[k];
+    check(std::fabs(total - Real(0.25)) < Real(1e-12),
+          "Parseval energy matches the sine variance");
+}
 void test_dg2d() {
     using namespace sph::math;
     const Real pi = Real(3.14159265358979323846);
@@ -895,6 +929,7 @@ int main() {
     test_hydrostatic_balance();
     test_naca0012();
     test_wall_function();
+    test_running_statistics_and_spectrum();
     test_mat3();
     test_dynamic_smagorinsky();
     test_viscosity_schemes();

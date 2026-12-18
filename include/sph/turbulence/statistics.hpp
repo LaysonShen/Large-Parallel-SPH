@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cmath>
+#include <vector>
+
 #include "sph/core/macros.hpp"
 #include "sph/core/types.hpp"
 #include "sph/core/vec3.hpp"
@@ -99,5 +102,49 @@ SPH_HD inline Real lambda2(const Real gradient[3][3]) {
     return values[1];
 }
 
+// Welford's online mean/variance accumulator.
+struct RunningStatistics {
+    Size count;
+    Real mean;
+    Real m2;
+
+    RunningStatistics() : count(0), mean(Real(0)), m2(Real(0)) {}
+
+    void add(Real value) {
+        ++count;
+        const Real delta = value - mean;
+        mean += delta / static_cast<Real>(count);
+        m2 += delta * (value - mean);
+    }
+
+    Real variance() const {
+        return count > 1 ? m2 / static_cast<Real>(count - 1) : Real(0);
+    }
+
+    Real rms() const { return SPH_SQRT(variance()); }
+};
+
+inline std::vector<Real> turbulence_energy_spectrum_1d(
+        const std::vector<Real>& velocity) {
+    const Size n = velocity.size();
+    std::vector<Real> spectrum(n / 2 + 1, Real(0));
+    if (n == 0) return spectrum;
+    const Real two_pi = Real(6.28318530717958647692);
+    for (Size k = 0; k <= n / 2; ++k) {
+        Real real_part = Real(0);
+        Real imag_part = Real(0);
+        for (Size i = 0; i < n; ++i) {
+            const Real angle = two_pi * static_cast<Real>(k) *
+                               static_cast<Real>(i) / static_cast<Real>(n);
+            real_part += velocity[i] * std::cos(angle);
+            imag_part -= velocity[i] * std::sin(angle);
+        }
+        Real power = (real_part * real_part + imag_part * imag_part) /
+                     (static_cast<Real>(n) * static_cast<Real>(n));
+        if (k > 0 && k < n / 2) power *= Real(2);
+        spectrum[k] = Real(0.5) * power;
+    }
+    return spectrum;
+}
 } // namespace turbulence
 } // namespace sph
