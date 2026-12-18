@@ -45,9 +45,9 @@ SPH_HD inline Real density_rate(Real rho_i, const Vec3& v_i,
 }
 
 SPH_HD inline Vec3 pressure_gradient(Real p_i, Real p_j, Real rho_i,
-                                    Real rho_j, Real volume_j,
+                                    Real rho_j, Real mass_j,
                                     const Vec3& grad_w) {
-    return grad_w * (volume_j *
+    return grad_w * (mass_j *
                      (p_i / (rho_i * rho_i) + p_j / (rho_j * rho_j)));
 }
 

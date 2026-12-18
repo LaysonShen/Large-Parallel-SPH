@@ -182,6 +182,46 @@ void test_viscosity_schemes() {
     check(parse_viscosity_scheme("morris") == ViscosityScheme::Morris,
           "Morris viscosity scheme parses");
 }
+void test_hydrostatic_balance() {
+    using namespace sph::math;
+    const Real h = Real(0.04);
+    const Real spacing = Real(0.02);
+    const Real rho0 = Real(1000);
+    const Real c0 = Real(20);
+    const Real gamma = Real(7);
+    const Real gravity = Real(9.81);
+    const Real volume = spacing * spacing * spacing;
+    const Real mass = rho0 * volume;
+    const Real bulk = rho0 * c0 * c0 / gamma;
+    const Real pressure0 = rho0 * gravity * Real(0.1);
+    const CubicSpline kernel(h, 3);
+    const Real rho_center = rho0 * SPH_POW(pressure0 / bulk + Real(1), Real(1) / gamma);
+
+    sph::Vec3 acceleration;
+    for (int k = -5; k <= 5; ++k) {
+        for (int j = -5; j <= 5; ++j) {
+            for (int i = -5; i <= 5; ++i) {
+                const sph::Vec3 p(static_cast<Real>(i) * spacing,
+                                  static_cast<Real>(j) * spacing,
+                                  static_cast<Real>(k) * spacing);
+                const sph::Vec3 r = -p;
+                const Real rn = norm(r);
+                if (rn <= Real(1e-15) || rn >= kernel.support_radius()) continue;
+                Real pressure_j = pressure0 - rho0 * gravity * p.y;
+                if (pressure_j < Real(0)) pressure_j = Real(0);
+                const Real rho_j =
+                    rho0 * SPH_POW(pressure_j / bulk + Real(1), Real(1) / gamma);
+                acceleration -= pressure_gradient(
+                    pressure0, pressure_j, rho_center, rho_j, mass,
+                    kernel.gradient(r));
+            }
+        }
+    }
+    check(std::fabs(acceleration.y - gravity) < Real(1.0),
+          "SPH pressure gradient balances gravity in a hydrostatic column");
+    check(std::fabs(acceleration.x) < Real(0.1),
+          "hydrostatic pressure has no x acceleration");
+}
 void test_spatial_operators() {
     using namespace sph::math;
     check(norm(gradient_difference(Real(2), Real(2), Real(1),
@@ -802,6 +842,7 @@ int main() {
     test_flux_limiters();
     test_more_limiters();
     test_spatial_operators();
+    test_hydrostatic_balance();
     test_naca0012();
     test_wall_function();
     test_mat3();
