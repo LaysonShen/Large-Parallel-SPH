@@ -18,22 +18,38 @@ struct KokkosGuard {
 };
 #endif
 
+// MPI must be initialized before Kokkos and finalized after it.  The guard
+// records whether this process owns MPI so an externally initialized runtime
+// is never finalized by us.
+struct MpiGuard {
+    MpiGuard(int& argc, char**& argv) : owns_(!sph::comm::initialized()) {
+        sph::comm::initialize(argc, argv);
+    }
+    ~MpiGuard() {
+        if (owns_) sph::comm::finalize();
+    }
+
+private:
+    bool owns_;
+};
+
 namespace {
 
 void usage() {
     std::cout
-        << "Large-Parallel-SPH " << "0.1.0\n"
+        << "Large-Parallel-SPH 0.1.0\n"
         << "usage:\n"
-        << "  sph-sim run <config.cfg>   run a dam-break simulation\n"
+        << "  sph-sim run <config.cfg>   run a simulation from a configuration file\n"
         << "  sph-sim info              show the compiled backend\n"
         << "  sph-sim --help            this message\n";
 }
 
 int run(const std::string& path) {
     const sph::io::Config cfg = sph::io::Config::from_file(path);
-    auto scene = sph::sim::make_dam_break<Backend>(cfg);
+    auto scene = sph::sim::make_scene<Backend>(cfg);
 
-    sph::sim::Simulation<Backend> simulation(scene.domain, scene.params);
+    sph::comm::MpiComm communicator;
+    sph::sim::Simulation<Backend> simulation(scene.domain, scene.params, &communicator);
     simulation.solver().particles() = scene.particles;
 
     const int steps = cfg.integer("steps", 500);
@@ -43,22 +59,35 @@ int run(const std::string& path) {
     const sph::Real dt_cfg = cfg.real("dt", sph::Real(0));
     const bool automatic_dt = dt_cfg <= sph::Real(0);
     const sph::Real dt = automatic_dt ? dt_max : dt_cfg;
+    const sph::io::OutputFormat format =
+        sph::io::parse_output_format(cfg.string("output_format", "vtk"));
+
+    if (format == sph::io::OutputFormat::Cgns) {
+#if !defined(SPH_HAS_CGNS)
+        throw std::runtime_error(
+            "CGNS output requested but this build has no CGNS support");
+#endif
+    }
 
     std::cout << "backend:  " << Backend::name() << '\n'
+              << "ranks:    " << communicator.size() << '\n'
               << "particles: " << scene.particles.size()
               << " (domain " << scene.domain.extent().x << " x "
               << scene.domain.extent().y << " x " << scene.domain.extent().z << ")\n"
               << "steps:    " << steps << '\n'
               << "dt:       " << (automatic_dt ? "automatic" : "fixed") << '\n'
+              << "format:   " << sph::io::output_format_name(format) << '\n'
               << "output:   " << output_dir << '\n';
 
-    simulation.run(steps, dt, dt_max, output_interval, output_dir, automatic_dt);
+    simulation.run(steps, dt, dt_max, output_interval, output_dir,
+                    automatic_dt, format);
     return 0;
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
+    MpiGuard mpi(argc, argv);
     KokkosGuard kokkos(argc, argv);
 
     if (argc < 2) {
@@ -72,7 +101,9 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (command == "info") {
+        sph::comm::MpiComm communicator;
         std::cout << "backend: " << Backend::name() << '\n'
+                  << "ranks: " << communicator.size() << '\n'
                   << "dimensions: 1D / 2D / 3D\n"
                   << "physics: weakly compressible SPH\n";
         return 0;

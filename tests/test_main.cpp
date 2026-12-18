@@ -196,6 +196,51 @@ TEST(config_parses_values) {
     CHECK_NEAR(cfg.real("solver.alpha", Real(0)), Real(0.2), Real(1e-15));
 }
 
+TEST(preprocess_regions_and_particles) {
+    const sph::preprocess::BoxRegion box(Vec3(0, 0, 0), Vec3(1, 1, 1));
+    CHECK(box.contains(Vec3(0.5, 0.5, 0.5)));
+    CHECK(!box.contains(Vec3(1.5, 0.5, 0.5)));
+    CHECK_NEAR(box.signed_distance(Vec3(0.5, 0.5, 0.5)), Real(-0.5), Real(1e-12));
+
+    const sph::preprocess::SphereRegion sphere(Vec3(0.5, 0.5, 0.5), Real(0.25));
+    CHECK(sphere.contains(Vec3(0.5, 0.5, 0.5)));
+    CHECK(!sphere.contains(Vec3(0.9, 0.5, 0.5)));
+
+    const std::vector<Vec3> points =
+        sph::preprocess::generate_lattice(box, Real(0.1), 3);
+    CHECK(points.size() > 0);
+
+    const std::vector<Vec3> boundary =
+        sph::preprocess::generate_box_shell_lattice(box, Real(0.1), Real(0.1), 3);
+    CHECK(boundary.size() > 0);
+
+    const auto particles = sph::preprocess::build_particles<B>(
+        points, boundary, Real(0.1), Real(1000), 3);
+    CHECK(particles.size() == points.size() + boundary.size());
+}
+TEST(comm_serial_and_slab_decomposition) {
+    const sph::comm::SerialComm comm;
+    CHECK(comm.rank() == 0);
+    CHECK(comm.size() == 1);
+    CHECK_NEAR(comm.allreduce_sum(Real(3.5)), Real(3.5), Real(0));
+    CHECK_NEAR(comm.allreduce_max(Real(-2.0)), Real(-2.0), Real(0));
+    Real value = Real(4.0);
+    comm.bcast(value);
+    CHECK_NEAR(value, Real(4.0), Real(0));
+
+    const sph::comm::SlabDecomposition slabs(Real(0), Real(1), 4, false);
+    CHECK(slabs.owner_rank(Real(0.1)) == 0);
+    CHECK(slabs.owner_rank(Real(0.3)) == 1);
+    CHECK(slabs.owner_rank(Real(0.9)) == 3);
+    CHECK(slabs.lower_neighbor(0) == -1);
+    CHECK(slabs.upper_neighbor(0) == 1);
+    CHECK(slabs.lower_neighbor(3) == 2);
+    CHECK(slabs.upper_neighbor(3) == -1);
+
+    const sph::comm::SlabDecomposition periodic(Real(0), Real(1), 4, true);
+    CHECK(periodic.lower_neighbor(0) == 3);
+    CHECK(periodic.upper_neighbor(3) == 0);
+}
 TEST(scene_builds_in_1d_and_3d) {
     {
         std::istringstream in(
@@ -225,6 +270,24 @@ TEST(scene_builds_in_1d_and_3d) {
         const auto scene = sph::sim::make_dam_break<B>(cfg);
         CHECK(scene.particles.size() > 0);
     }
+}
+TEST(sphere_obstacle_scene_builds) {
+    std::istringstream in(
+        "scene = sphere_obstacle\n"
+        "dimension = 3\n"
+        "spacing = 0.02\n"
+        "h = 0.04\n"
+        "domain_min = 0 0 0\n"
+        "domain_max = 0.3 0.2 0.2\n"
+        "fluid_min = 0.06 0.06 0.06\n"
+        "fluid_max = 0.16 0.15 0.15\n"
+        "obstacle_center = 0.21 0.1 0.1\n"
+        "obstacle_radius = 0.035\n"
+        "boundary_layers = 2\n");
+    const sph::io::Config cfg = sph::io::Config::parse(in);
+    const auto scene = sph::sim::make_scene<B>(cfg);
+    CHECK(scene.particles.size() > 0);
+    CHECK(scene.domain.extent().z > Real(0));
 }
 TEST(dam_break_smoke_test) {
     std::istringstream in(
@@ -290,4 +353,3 @@ int main() {
               << " checks passed, " << test::failures() << " failure(s)\n";
     return test::failures() == 0 ? 0 : 1;
 }
-

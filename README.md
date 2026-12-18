@@ -2,7 +2,7 @@
 
 一个无网格、粒子型、面向多物理场 CFD 的 SPH 求解器。目标是：**轻量、模块化、可移植**，同一套算法代码可以在 Serial、Kokkos（CPU/GPU）以及后续的 MPI 域分解上运行。
 
-当前状态：**Milestone 1（串行 CPU 垂直切片）**，包含 1D/2D/3D 弱可压缩 SPH（WCSPH）、动态边界粒子、均匀网格邻域搜索、VTK 输出和测试。
+当前状态：**Milestone 1 完成，Milestone 2 进行中**。已包含 1D/2D/3D 弱可压缩 SPH（WCSPH）、动态边界粒子、均匀网格邻域搜索、多种输出格式、MPI 通信抽象、独立前处理模块和测试。
 
 ## 技术栈
 
@@ -57,8 +57,10 @@
 | `include/sph/data` | 粒子 SoA 容器 |
 | `include/sph/neighbor` | 均匀网格单元表 + 计数排序 |
 | `include/sph/physics` | 状态方程、WCSPH 密度/压力/加速度 |
-| `include/sph/io` | 配置解析、VTK 输出、目录创建 |
-| `include/sph/sim` | 场景生成、时间循环 |
+| `include/sph/io` | 配置解析、VTK/VTP/Tecplot/CGNS 输出、目录创建 |
+| `include/sph/comm` | 串行/MPI 通信契约、slab 域分解基础设施 |
+| `include/sph/preprocess` | 几何区域、晶格采样、ParticleSet 构建 |
+| `include/sph/sim` | 场景装配、时间循环 |
 | `src/main.cpp` | CLI 入口 |
 | `tests/test_main.cpp` | 单元与集成测试 |
 | `examples/dam_break.cfg` | 2D 溃坝示例配置 |
@@ -129,13 +131,14 @@ max = 0.35 0.45 0
 - `[section]` 会给后续键加上前缀，例如 `[fluid] min = ...` 等价于 `fluid.min = ...`。
 - 向量用空格分隔：`x y z`；允许只写 1 或 2 个分量，未写的分量保持默认值。
 - 布尔值支持 `true/false`、`1/0`、`yes/no`、`on/off`。
-- 当前 CLI 的 `run` 命令固定生成溃坝场景；`scene` 选择将在后续版本加入。
+- `scene` 选择场景；当前支持 `dam_break` 和 `sphere_obstacle`。
 
 ### 参数表
 
 | 键 | 类型 | 默认值 | 说明 |
 |----|------|--------|------|
-| `dimension` | int | `2` | 维度：1、2、3 |
+| `scene` | string | `dam_break` | 场景：`dam_break` 或 `sphere_obstacle` |
+| `dimension` | int | `2` | 维度：1、2、3；`sphere_obstacle` 只支持 3D |
 | `spacing` | real | `0.02` | 粒子间距；同时决定粒子质量 `m = rho0 * spacing^dimension` |
 | `h` | real | `2 * spacing` | 光滑长度；核支撑半径为 `2h` |
 | `rho0` | real | `1000` | 静止密度 |
@@ -151,11 +154,14 @@ max = 0.35 0.45 0
 | `restitution` | real | `0.3` | 粒子撞到计算域边界时的恢复系数 |
 | `cfl` | real | `0.25` | CFL 系数 |
 | `gravity` | vec3 | `0 -9.81 0` | 体积力加速度 |
+| `obstacle_center` | vec3 | 计算域中心 | `sphere_obstacle` 球心 |
+| `obstacle_radius` | real | 最小边长的 15% | `sphere_obstacle` 半径 |
 | `steps` | int | `500` | 时间步数 |
 | `dt` | real | `0` | 时间步长；`<= 0` 表示自动 |
 | `dt_max` | real | `1e-4` | 自动时间步的上限 |
 | `output_interval` | int | `50` | 每隔多少步输出一帧；`0` 表示不输出 |
 | `output_dir` | string | `out` | 输出目录 |
+| `output_format` | string | `vtk` | `vtk`、`vtp`、`tecplot` 或 `cgns` |
 
 ### 示例
 
@@ -213,6 +219,21 @@ cmake -S . -B build
 cmake --build build --config Release
 ```
 
+可选依赖/后端：
+
+```bash
+# Kokkos（默认 ON；找不到时自动退回 Serial）
+cmake -S . -B build -DSPH_WITH_KOKKOS=ON
+
+# MPI 通信层
+cmake -S . -B build -DSPH_WITH_MPI=ON
+
+# CGNS 输出
+cmake -S . -B build -DSPH_WITH_CGNS=ON -DCGNS_ROOT=C:/path/to/cgns
+```
+
+依赖不存在时，配置会给出提示并禁用对应功能，不会破坏串行构建。
+
 ### 运行
 
 使用 preset 构建后：
@@ -225,6 +246,14 @@ build/vs2017/Release/sph-sim.exe info
 # Linux / GCC 9
 ./build/gcc9/sph-sim run examples/dam_break.cfg
 ./build/gcc9/sph-sim info
+
+# 三维算例
+build/vs2017/Release/sph-sim.exe run examples/dam_break_3d.cfg
+./build/gcc9/sph-sim run examples/dam_break_3d.cfg
+
+# 三维球体障碍物
+build/vs2017/Release/sph-sim.exe run examples/sphere_obstacle_3d.cfg
+./build/gcc9/sph-sim run examples/sphere_obstacle_3d.cfg
 ```
 
 手动 `-B build` 时：Windows 多配置生成器在 `build/Release/sph-sim.exe` 或 `build/Debug/sph-sim.exe`；Linux Makefiles 在 `build/sph-sim`。`--help` 可查看全部命令。
@@ -279,7 +308,16 @@ out/particles_000100.vtk
 ...
 ```
 
-格式为 legacy ASCII VTK `POLYDATA`，每个粒子是一个顶点单元。包含字段：
+`output_format` 可选择：
+
+| `output_format` | 扩展名 | 说明 |
+|------------------|--------|------|
+| `vtk` | `.vtk` | legacy ASCII VTK POLYDATA（默认） |
+| `vtp` | `.vtp` | VTK XML PolyData ASCII |
+| `tecplot` | `.dat` | Tecplot ASCII 点数据 |
+| `cgns` | `.cgns` | CGNS（需要 `SPH_WITH_CGNS=ON` 和 CGNS 库） |
+
+所有格式都包含以下粒子字段：
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
@@ -290,7 +328,7 @@ out/particles_000100.vtk
 
 ### ParaView
 
-1. `File → Open`，选择一个或多个 `particles_*.vtk`。
+1. `File → Open`，选择一个或多个 `particles_*.vtk` 或 `.vtp`。
 2. 点击 `Apply`。
 3. 在着色下拉框中选择 `density` 或 `pressure` 查看场分布。
 4. 添加 `Filters → Glyph`，`Vectors` 选择 `velocity`，可显示速度箭头。
@@ -301,7 +339,7 @@ out/particles_000100.vtk
 
 ### 其他工具
 
-VTK 文件可以被以下工具直接读取：
+VTK/VTP 文件可以被以下工具直接读取：
 
 - ParaView / VisIt
 - Python：`vtk`、`meshio`、`pyvista`
@@ -347,4 +385,3 @@ ctest --test-dir build/gcc9 --output-on-failure
 | M5 | preCICE 多学科耦合与更多物理模块 |
 
 更详细的设计说明见 [`docs/design.md`](docs/design.md)。
-

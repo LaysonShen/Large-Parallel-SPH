@@ -8,12 +8,16 @@ project(LargeParallelSPH
 option(SPH_WITH_KOKKOS "Use the Kokkos backend when Kokkos is available" ON)
 option(SPH_BUILD_TESTS "Build the test suite" ON)
 option(SPH_BUILD_EXAMPLES "Install example configuration files" ON)
+option(SPH_WITH_MPI "Enable the MPI communication layer when MPI is available" OFF)
+option(SPH_WITH_CGNS "Enable CGNS output when CGNS is available" OFF)
 
 # C++14 is the project baseline. If Kokkos is enabled, its imported target may
 # raise the requirement for the targets that link it (Kokkos 4 requires C++17).
 set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 add_library(sph_core INTERFACE)
 add_library(sph::core ALIAS sph_core)
@@ -45,6 +49,28 @@ if(SPH_WITH_KOKKOS)
     endif()
 endif()
 
+if(SPH_WITH_MPI)
+    find_package(MPI QUIET COMPONENTS CXX)
+    if(MPI_CXX_FOUND)
+        message(STATUS "MPI found: enabling the MPI communication layer")
+        target_link_libraries(sph_core INTERFACE MPI::MPI_CXX)
+        target_compile_definitions(sph_core INTERFACE SPH_HAS_MPI)
+    else()
+        message(STATUS "MPI not found: MPI communication layer disabled")
+    endif()
+endif()
+
+if(SPH_WITH_CGNS)
+    find_package(CGNS QUIET)
+    if(CGNS_FOUND)
+        message(STATUS "CGNS found: enabling CGNS output")
+        target_link_libraries(sph_core INTERFACE CGNS::CGNS)
+        target_compile_definitions(sph_core INTERFACE SPH_HAS_CGNS)
+    else()
+        message(STATUS "CGNS not found: CGNS output disabled")
+    endif()
+endif()
+
 add_executable(sph-sim src/main.cpp)
 target_link_libraries(sph-sim PRIVATE sph_core)
 
@@ -53,10 +79,13 @@ if(SPH_BUILD_TESTS)
     add_executable(sph-tests tests/test_main.cpp)
     target_link_libraries(sph-tests PRIVATE sph_core)
     add_test(NAME sph-tests COMMAND sph-tests)
+
+    add_executable(sph-io-tests tests/test_io_writers.cpp)
+    target_link_libraries(sph-io-tests PRIVATE sph_core)
+    add_test(NAME sph-io-tests COMMAND sph-io-tests)
 endif()
 
 if(SPH_BUILD_EXAMPLES)
     # Examples are plain files, nothing to compile; keep them visible in IDEs.
-    target_sources(sph-sim PRIVATE examples/dam_break.cfg)
+    target_sources(sph-sim PRIVATE examples/dam_break.cfg examples/dam_break_3d.cfg examples/sphere_obstacle_3d.cfg)
 endif()
-

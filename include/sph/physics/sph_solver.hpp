@@ -6,6 +6,7 @@
 #include "sph/core/domain.hpp"
 #include "sph/core/macros.hpp"
 #include "sph/core/types.hpp"
+#include "sph/comm/comm.hpp"
 #include "sph/core/vec3.hpp"
 #include "sph/data/particle_set.hpp"
 #include "sph/math/kernel.hpp"
@@ -43,8 +44,9 @@ public:
               cfl(Real(0.25)), gravity(Real(0), Real(-9.81), Real(0)) {}
     };
 
-    SphSolver(const Domain& domain, const Params& params)
-        : domain_(domain), params_(params) {}
+    SphSolver(const Domain& domain, const Params& params,
+              const comm::Comm* communicator = nullptr)
+        : domain_(domain), params_(params), communicator_(communicator) {}
 
     ParticleSet<Backend>& particles() { return particles_; }
     const ParticleSet<Backend>& particles() const { return particles_; }
@@ -76,9 +78,16 @@ public:
         const Real amax = Backend::template max<Real>(
             n, SPH_DEVICE_LAMBDA(Size i) { return norm(acc(i)); });
 
-        const Real dt_v = params_.cfl * params_.h / (params_.c0 + vmax);
-        const Real dt_a = amax > Real(0)
-                              ? params_.cfl * SPH_SQRT(params_.h / amax)
+        Real global_vmax = vmax;
+        Real global_amax = amax;
+        if (communicator_) {
+            global_vmax = communicator_->allreduce_max(vmax);
+            global_amax = communicator_->allreduce_max(amax);
+        }
+
+        const Real dt_v = params_.cfl * params_.h / (params_.c0 + global_vmax);
+        const Real dt_a = global_amax > Real(0)
+                              ? params_.cfl * SPH_SQRT(params_.h / global_amax)
                               : dt_max;
         Real dt = dt_v < dt_a ? dt_v : dt_a;
         return dt < dt_max ? dt : dt_max;
@@ -246,10 +255,10 @@ private:
 
     Domain domain_;
     Params params_;
+    const comm::Comm* communicator_;
     ParticleSet<Backend> particles_;
     neighbor::CellList<Backend> cells_;
 };
 
 } // namespace physics
 } // namespace sph
-
