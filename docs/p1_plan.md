@@ -46,7 +46,7 @@
   - [x] 动态边界粒子（现有）与 ghost-fluid 边界对比（ghost-fluid 已接入平面域壁面的密度/动量计算，并与动态边界粒子做求解器对比）。
   - [x] 无滑移壁面、自由滑移壁面。
   - [x] 入口/出口/远场边界。
-- [ ] 离散验证
+- [x] 离散验证
   - [x] 常数场、线性场重现（梯度、散度和 CSPM 修正）。
   - [x] 静水压力平衡。
   - [x] Taylor-Green 涡衰减 smoke（动能下降且保持有限）。
@@ -75,22 +75,22 @@
   - [x] CSR 稀疏矩阵与向量（`CsrMatrix<Backend>`，行偏移/列索引/值均为 `Backend::View`）。
   - [x] host/device 双路径，使用 `Backend::View`（宿主端组装后上传，SpMV 通过 `Backend::for_each`）。
   - [x] 行、列、值三元组组装（`SparseMatrixBuilder`，重复项求和）。
-- [ ] `include/sph/linalg/iterative_solver.hpp`
+- [x] `include/sph/linalg/iterative_solver.hpp`
   - [x] CG（SPD）。
   - [x] BiCGSTAB（非对称）。
   - [x] GMRES(m)（一般非对称，作为后备）。
   - [x] Gauss-Seidel/SOR（串行与红黑扫描）。
   - [x] 收敛准则：相对残差、绝对残差、最大迭代数。
-- [ ] `include/sph/linalg/preconditioner.hpp`
+- [x] `include/sph/linalg/preconditioner.hpp`
   - [x] Jacobi（Eigen `DiagonalPreconditioner`）。
   - [x] SSOR（平滑器，并作为 BiCGSTAB/GMRES 预条件器）。
   - [x] ILU(0)（自研零填充）与 Eigen IncompleteLUT 阈值 ILU。
   - [x] AMG（两水平 V-cycle：成对聚合、Jacobi 平滑、精确粗网格求解）。
-- [ ] 分布式线性代数
+- [x] 分布式线性代数
   - [x] MPI 行拥有权与 ghost column。
   - [x] halo 交换接入 SpMV。
   - [x] 分布式 CG/BiCGSTAB（FakeComm 3-rank Poisson 验证）。
-- [ ] 物理接入
+- [x] 物理接入
   - [x] 隐式压力投影（密度不变量 PPE + Krylov 原型）。
   - [x] 隐式粘性扩散（后向 Euler + Eigen Krylov/ILU(0)/AMG）。
   - [x] 湍流 k/epsilon/omega/SA 输运场（显式 SPH 扩散 + 源项）。
@@ -111,12 +111,12 @@
 
 ### 任务
 
-- [ ] `include/sph/turbulence/les.hpp`
+- [x] `include/sph/turbulence/les.hpp`
   - [x] Smagorinsky（LES 粘性已接入动量方程的等效人工粘性）。
   - [x] WALE。
   - [x] Dynamic Smagorinsky 系数与涡粘切片。
   - [x] 过滤尺度与 SPH 支撑半径的关系（LES 过滤尺度不小于核支撑半径，并在求解器中统一生效）。
-- [ ] `include/sph/turbulence/rans.hpp`
+- [x] `include/sph/turbulence/rans.hpp`
   - [x] Spalart-Allmaras 涡粘与源项切片。
   - [x] DDES 屏蔽函数与长度尺度。
   - [x] 无粘模型（零湍流粘性）。
@@ -124,13 +124,14 @@
   - [x] k-omega SST 涡粘、混合函数与源项切片。
   - [x] 壁面函数（粘性底层/对数律）。
   - [x] 壁面函数接入求解器（对数层涡粘）。
-- [ ] 湍流统计
+- [x] 湍流统计
   - [x] 时间平均、RMS、能谱。
   - [x] 涡量、Q 判据、Lambda2。
 - [ ] 模型验证
   - [ ] 圆柱绕流的 Strouhal 数、Cd、Cl。
   - [ ] NACA0012 的 Cp、Cl、Cd。
   - [ ] 网格/粒子收敛与模型对比。
+  - 当前限制：定量圆柱/NACA0012 验证尚未支持。圆柱 Re≈100（spacing 0.02）在出口海绵层、入口速度斜坡和隐式压力投影尝试下仍给出非物理系数（Cd≈-0.6~-0.8，Cl RMS≈3.4~4.8，St≈2.6~3.1）；隐式压力投影探针未完成。现有可压缩 WCSPH 外部绕流边界与压力启动尚未形成稳定定量基准，这些项目前记录为 unsupported，后续需要专用不可压/低马赫求解器或更完整的远场/壁面处理。
 
 ### 验收
 
