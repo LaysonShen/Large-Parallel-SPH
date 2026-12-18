@@ -475,7 +475,7 @@ void test_boundary_force() {
     particles.velocity[1] = Vec3();
     particles.mass[1] = Real(1);
     particles.density[1] = Real(1);
-    particles.pressure[1] = Real(0);
+    particles.pressure[1] = Real(2);
     particles.material[1] = sph::material_boundary;
 
     sph::neighbor::CellList<B> cells;
@@ -490,6 +490,15 @@ void test_boundary_force() {
           "symmetric pair has no transverse force");
     check(std::fabs(force.moment.z) < Real(1e-12),
           "force through the center has zero moment");
+    const sph::physics::HydrodynamicForce fluid_pressure_force =
+        sph::physics::boundary_hydrodynamic_force(
+            particles, cells, domain, Real(0.2), 2, Real(0),
+            sph::math::ViscosityScheme::Standard,
+            Vec3(Real(0.55), Real(0.5), 0), nullptr, nullptr, false);
+    check(fluid_pressure_force.force.x > Real(0),
+          "fluid-side pressure still pushes the boundary");
+    check(fluid_pressure_force.force.x < force.force.x,
+          "fluid-side pressure excludes the wall repulsion term");
     check(std::fabs(sph::physics::drag_coefficient(
                         Vec3(Real(10), 0, 0), Real(1), Real(2), Real(5)) -
                     Real(1)) < Real(1e-12),

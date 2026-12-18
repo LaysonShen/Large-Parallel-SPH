@@ -42,7 +42,8 @@ HydrodynamicForce boundary_hydrodynamic_force(
         math::ViscosityScheme viscosity_scheme = math::ViscosityScheme::Standard,
         const Vec3& center = Vec3(),
         const comm::Comm* communicator = nullptr,
-        const BoundaryRegion* region = nullptr) {
+        const BoundaryRegion* region = nullptr,
+        bool use_boundary_pressure = true) {
     HydrodynamicForce total;
     const Size n = particles.local_count;
     if (n == 0) {
@@ -91,7 +92,10 @@ HydrodynamicForce boundary_hydrodynamic_force(
             const Real rhoi = density[i] > rho_floor ? density[i] : rho_floor;
             const Real rhoj = density[j] > rho_floor ? density[j] : rho_floor;
             const Real pressure_term =
-                pressure[i] / (rhoi * rhoi) + pressure[j] / (rhoj * rhoj);
+                use_boundary_pressure
+                    ? pressure[i] / (rhoi * rhoi) +
+                          pressure[j] / (rhoj * rhoj)
+                    : Real(2) * pressure[i] / (rhoi * rhoi);
             const Real pair_mass = mass[i] * mass[j];
             Vec3 force = grad * (pair_mass * pressure_term);
 

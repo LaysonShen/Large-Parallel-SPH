@@ -620,7 +620,8 @@ TEST(naca0012_flow_force_smoke) {
         sph::physics::boundary_hydrodynamic_force<B>(
             solver.particles(), solver.cells(), solver.domain(), scene.params.h,
             2, scene.params.kinematic_viscosity,
-            sph::math::ViscosityScheme::Standard, region.center, nullptr, &region);
+            sph::math::ViscosityScheme::Standard, region.center, nullptr, &region,
+            false);
     const Real cd = sph::physics::drag_coefficient(
         force.force, scene.params.rho0, Real(1), Real(0.4));
     const Real cl = sph::physics::lift_coefficient(
