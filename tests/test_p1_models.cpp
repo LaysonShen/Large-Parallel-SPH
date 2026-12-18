@@ -805,6 +805,37 @@ void test_euler2d_two_dimensional_blast() {
     check(positive, "2D blast keeps finite positive states");
     check(mirror_symmetric, "2D blast preserves x-mirror symmetry");
 }
+void test_euler1d_positivity_fallback() {
+    using namespace sph::math;
+    const int cells = 100;
+    Euler1dSolver solver(cells, Real(1), Real(1.4), EulerFlux::Hllc,
+                         EulerBoundary::Transmissive,
+                         EulerReconstruction::Weno5);
+    for (int i = 0; i < cells; ++i) {
+        PrimitiveState state;
+        const Real x = (static_cast<Real>(i) + Real(0.5)) * solver.dx();
+        state.density = Real(1);
+        state.velocity = Real(0);
+        state.pressure = x < Real(0.5) ? Real(1000) : Real(0.01);
+        solver.set_primitive(i, state);
+    }
+    for (int step = 0; step < 200; ++step) solver.step(Real(1e-4), true);
+    bool positive = true;
+    for (int i = 0; i < cells; ++i) {
+        const PrimitiveState state = solver.primitive(i);
+        positive = positive && solver.admissible(solver.state(i)) &&
+                   state.density > Real(0) && state.pressure > Real(0);
+    }
+    check(positive, "strong Euler blast keeps positive states");
+    check(solver.fallback_count() > 0,
+          "strong Euler blast exercises the first-order fallback");
+    EulerState vacuum;
+    vacuum.density = Real(1);
+    vacuum.momentum = Real(0);
+    vacuum.energy = Real(0);
+    check(!solver.admissible(vacuum),
+          "admissibility rejects a negative-pressure state");
+}
 void test_density_diffusion() {
     const Real h = Real(0.1);
     const sph::math::CubicSpline kernel(h, 1);
@@ -1677,6 +1708,7 @@ int main() {
     test_euler1d_weno_hllc();
     test_euler2d_directional_split();
     test_euler2d_two_dimensional_blast();
+    test_euler1d_positivity_fallback();
     test_boundary_force();
     test_implicit_viscosity();
     test_turbulence_transport();

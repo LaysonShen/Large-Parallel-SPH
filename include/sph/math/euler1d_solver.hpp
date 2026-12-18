@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <stdexcept>
 #include <vector>
 
@@ -30,7 +31,8 @@ public:
           limiter_(limiter),
           state_(static_cast<std::size_t>(cells)),
           stage_(static_cast<std::size_t>(cells)),
-          next_(static_cast<std::size_t>(cells)) {
+          next_(static_cast<std::size_t>(cells)),
+          candidate_(static_cast<std::size_t>(cells)) {
         if (cells < 8) throw std::invalid_argument("Euler1dSolver needs at least 8 cells");
         if (!(length > Real(0))) throw std::invalid_argument("Euler1dSolver length must be positive");
         if (!(gamma > Real(1))) throw std::invalid_argument("Euler1dSolver gamma must exceed one");
@@ -64,30 +66,37 @@ public:
     void step(Real dt, bool high_order = true) {
         if (!(dt > Real(0))) throw std::invalid_argument("Euler1dSolver dt must be positive");
         right_hand_side(state_, stage_, high_order);
-        for (int i = 0; i < cells_; ++i) {
-            EulerState& value = stage_[static_cast<std::size_t>(i)];
-            const EulerState& slope = stage_[static_cast<std::size_t>(i)];
-            (void)slope;
-        }
-        // stage_ currently holds the RHS; build u + dt * RHS in next_.
-        for (int i = 0; i < cells_; ++i) {
-            const std::size_t k = static_cast<std::size_t>(i);
-            next_[k].density = state_[k].density + dt * stage_[k].density;
-            next_[k].momentum = state_[k].momentum + dt * stage_[k].momentum;
-            next_[k].energy = state_[k].energy + dt * stage_[k].energy;
+        advance(state_, stage_, dt, next_);
+        if (!all_admissible(next_)) {
+            ++fallback_count_;
+            right_hand_side(state_, stage_, false);
+            advance(state_, stage_, dt, next_);
         }
         right_hand_side(next_, stage_, high_order);
+        combine(state_, next_, stage_, dt, candidate_);
+        if (!all_admissible(candidate_)) {
+            ++fallback_count_;
+            right_hand_side(next_, stage_, false);
+            combine(state_, next_, stage_, dt, candidate_);
+        }
         for (int i = 0; i < cells_; ++i) {
             const std::size_t k = static_cast<std::size_t>(i);
-            state_[k].density = Real(0.5) * (state_[k].density + next_[k].density +
-                                             dt * stage_[k].density);
-            state_[k].momentum = Real(0.5) * (state_[k].momentum + next_[k].momentum +
-                                              dt * stage_[k].momentum);
-            state_[k].energy = Real(0.5) * (state_[k].energy + next_[k].energy +
-                                            dt * stage_[k].energy);
+            state_[k] = candidate_[k];
             repair(state_[k]);
         }
     }
+
+    bool admissible(const EulerState& value) const {
+        if (!(value.density > Real(1e-12))) return false;
+        const PrimitiveState primitive = euler_primitive(value, gamma_);
+        return std::isfinite(primitive.density) &&
+               std::isfinite(primitive.velocity) &&
+               std::isfinite(primitive.pressure) &&
+               primitive.pressure > Real(1e-12);
+    }
+
+    int fallback_count() const { return fallback_count_; }
+    void reset_fallback_count() { fallback_count_ = 0; }
 
 private:
     int sample_index(int index) const {
@@ -167,6 +176,36 @@ private:
         }
     }
 
+    void advance(const std::vector<EulerState>& base,
+                 const std::vector<EulerState>& rhs, Real dt,
+                 std::vector<EulerState>& out) const {
+        for (std::size_t k = 0; k < base.size(); ++k) {
+            out[k].density = base[k].density + dt * rhs[k].density;
+            out[k].momentum = base[k].momentum + dt * rhs[k].momentum;
+            out[k].energy = base[k].energy + dt * rhs[k].energy;
+        }
+    }
+
+    void combine(const std::vector<EulerState>& base,
+                 const std::vector<EulerState>& stage,
+                 const std::vector<EulerState>& rhs, Real dt,
+                 std::vector<EulerState>& out) const {
+        for (std::size_t k = 0; k < base.size(); ++k) {
+            out[k].density = Real(0.5) * (base[k].density + stage[k].density +
+                                         dt * rhs[k].density);
+            out[k].momentum = Real(0.5) * (base[k].momentum + stage[k].momentum +
+                                          dt * rhs[k].momentum);
+            out[k].energy = Real(0.5) * (base[k].energy + stage[k].energy +
+                                        dt * rhs[k].energy);
+        }
+    }
+
+    bool all_admissible(const std::vector<EulerState>& values) const {
+        for (std::size_t k = 0; k < values.size(); ++k) {
+            if (!admissible(values[k])) return false;
+        }
+        return true;
+    }
     EulerState numerical_flux(const EulerState& left,
                               const EulerState& right) const {
         switch (flux_) {
@@ -198,6 +237,8 @@ private:
     std::vector<EulerState> state_;
     std::vector<EulerState> stage_;
     std::vector<EulerState> next_;
+    std::vector<EulerState> candidate_;
+    int fallback_count_ = 0;
 };
 
 } // namespace math
