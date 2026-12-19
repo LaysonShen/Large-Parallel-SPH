@@ -50,7 +50,8 @@ inline TurbulenceModel parse_turbulence_model(const std::string& value) {
     if (value == "ddes") return TurbulenceModel::Ddes;
     if (value == "k-epsilon" || value == "k_epsilon" || value == "ke")
         return TurbulenceModel::KEpsilon;
-    if (value == "k-omega" || value == "k_omega" || value == "sst")
+    if (value == "k-omega" || value == "k_omega" || value == "sst" ||
+        value == "k-omega-sst" || value == "k_omega_sst")
         return TurbulenceModel::KOmegaSst;
     throw std::invalid_argument("unknown turbulence model: " + value);
 }

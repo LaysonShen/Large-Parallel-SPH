@@ -399,6 +399,88 @@ void test_grid_incompressible_projection() {
     check(std::fabs(mean_x) < Real(1e-8),
           "grid projection preserves the zero mean velocity");
 }
+void test_scheme_matrix() {
+    using sph::linalg::PreconditionerKind;
+    using sph::linalg::SolverKind;
+    sph::linalg::SparseMatrixBuilder builder(4, 4);
+    for (int i = 0; i < 4; ++i) {
+        builder.add(i, i, Real(4));
+        if (i > 0) builder.add(i, i - 1, Real(-1));
+        if (i < 3) builder.add(i, i + 1, Real(-1));
+    }
+    const Eigen::SparseMatrix<Real> matrix = builder.compressed();
+    const std::vector<Real> rhs = {1, 0, 0, 1};
+    sph::linalg::SolverOptions options;
+    options.relative_tolerance = Real(1e-12);
+    options.absolute_tolerance = Real(1e-14);
+    options.max_iterations = 500;
+    const SolverKind solvers[] = {SolverKind::ConjugateGradient,
+                                 SolverKind::BiCGSTAB, SolverKind::Gmres};
+    const PreconditionerKind preconditioners[] = {
+        PreconditionerKind::Jacobi, PreconditionerKind::Ssor,
+        PreconditionerKind::IluZero, PreconditionerKind::Amg,
+        PreconditionerKind::Ilu};
+    int supported_pairs = 0;
+    for (SolverKind solver : solvers) {
+        for (PreconditionerKind preconditioner : preconditioners) {
+            try {
+                std::vector<Real> solution;
+                const sph::linalg::SolverResult result =
+                    sph::linalg::solve_sparse(matrix, rhs, solution, solver,
+                                              preconditioner, options);
+                check(result.converged,
+                      "every supported solver/preconditioner pair converges");
+                for (Real value : solution) {
+                    check(std::isfinite(value),
+                          "every supported solver/preconditioner pair is finite");
+                }
+                ++supported_pairs;
+            } catch (const std::exception&) {
+                // The solver wrapper rejects unsupported combinations.
+            }
+        }
+    }
+    check(supported_pairs >= 3,
+          "the solver matrix has supported combinations");
+
+    const sph::math::ViscosityScheme schemes[] = {
+        sph::math::ViscosityScheme::Standard,
+        sph::math::ViscosityScheme::Brookshaw,
+        sph::math::ViscosityScheme::Morris};
+    for (sph::math::ViscosityScheme scheme : schemes) {
+        const Real coefficient = sph::math::viscosity_pair_coefficient(
+            scheme, Vec3(0.05, 0, 0), Vec3(1, 0, 0), Real(1), Real(1), Real(1),
+            Real(0.1), Real(0.1), Real(0.1));
+        check(std::isfinite(coefficient), "every viscosity scheme is finite");
+        check(sph::math::parse_viscosity_scheme(
+                  sph::math::viscosity_scheme_name(scheme)) == scheme,
+              "every viscosity scheme round-trips");
+    }
+
+    const sph::time::TimeIntegrator integrators[] = {
+        sph::time::TimeIntegrator::SymplecticEuler,
+        sph::time::TimeIntegrator::VelocityVerlet};
+    for (sph::time::TimeIntegrator integrator : integrators) {
+        check(sph::time::parse_time_integrator(
+                  sph::time::time_integrator_name(integrator)) == integrator,
+              "every time integrator round-trips");
+    }
+
+    const sph::turbulence::TurbulenceModel models[] = {
+        sph::turbulence::TurbulenceModel::Inviscid,
+        sph::turbulence::TurbulenceModel::Smagorinsky,
+        sph::turbulence::TurbulenceModel::DynamicSmagorinsky,
+        sph::turbulence::TurbulenceModel::Wale,
+        sph::turbulence::TurbulenceModel::SpalartAllmaras,
+        sph::turbulence::TurbulenceModel::Ddes,
+        sph::turbulence::TurbulenceModel::KEpsilon,
+        sph::turbulence::TurbulenceModel::KOmegaSst};
+    for (sph::turbulence::TurbulenceModel model : models) {
+        check(sph::turbulence::parse_turbulence_model(
+                  sph::turbulence::turbulence_model_name(model)) == model,
+              "every turbulence model round-trips");
+    }
+}
 void test_vortex_panel() {
     const Real pi = Real(3.14159265358979323846);
     const std::vector<Vec3> surface =
@@ -2421,6 +2503,7 @@ int main() {
     test_grid_incompressible_projection();
     test_grid_fluid_solver();
     test_vortex_panel();
+    test_scheme_matrix();
     test_wall_function_coupling();
     test_density_diffusion();
     test_euler1d_weno_hllc();
