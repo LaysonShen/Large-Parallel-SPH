@@ -55,6 +55,14 @@ int main(int argc, char** argv) {
     const sph::Real gravity_x =
         env_real("SPH_GRAVITY", naca ? sph::Real(0.02) : sph::Real(0.05));
     const sph::Real perturbation = env_real("SPH_PERTURB", sph::Real(0.01));
+    const int print_interval = env_int("SPH_PRINT_INTERVAL", 0);
+    const bool gate = env_int("SPH_GATE", 0) != 0;
+    const sph::Real cd_reference =
+        env_real("SPH_CD_REF", naca ? sph::Real(0) : sph::Real(1.33));
+    const sph::Real cl_reference =
+        env_real("SPH_CL_REF", naca ? sph::Real(0) : sph::Real(0));
+    const sph::Real st_reference =
+        env_real("SPH_ST_REF", naca ? sph::Real(0) : sph::Real(0.165));
     const sph::Real half_height = env_real("SPH_HALF_HEIGHT", sph::Real(0.5));
     const sph::Real chord = env_real("SPH_CHORD", sph::Real(0.5));
     const sph::Real angle = env_real("SPH_ANGLE", sph::Real(5));
@@ -215,6 +223,13 @@ int main(int argc, char** argv) {
             std::cerr << (step + 1) * dt << "," << cl << "\n";
         }
         ++samples;
+        if (print_interval > 0 && (step + 1) % print_interval == 0) {
+            std::cerr << "step " << (step + 1)
+                      << " cd=" << (cd_sum / static_cast<sph::Real>(samples))
+                      << " cl=" << (cl_sum / static_cast<sph::Real>(samples))
+                      << " u=" << (speed_sum / static_cast<sph::Real>(samples))
+                      << std::endl;
+        }
     }
 
     const sph::Real cd_mean = samples > 0 ? cd_sum / samples : sph::Real(0);
@@ -274,6 +289,19 @@ int main(int argc, char** argv) {
                              ? reference_length / (std::max(u_mean, sph::Real(1e-6)) * period)
                              : sph::Real(0);
 
+    auto relative_error = [](sph::Real value, sph::Real reference) {
+        return std::fabs(reference) > sph::Real(1e-14)
+                   ? std::fabs(value - reference) / std::fabs(reference)
+                   : sph::Real(0);
+    };
+    const sph::Real cd_error = relative_error(cd_mean, cd_reference);
+    const sph::Real cl_error = relative_error(cl_mean, cl_reference);
+    const sph::Real st_error = relative_error(st, st_reference);
+    const bool gate_pass =
+        !gate || ((cd_reference == sph::Real(0) || cd_error <= sph::Real(0.03)) &&
+                  (cl_reference == sph::Real(0) || cl_error <= sph::Real(0.03)) &&
+                  (st_reference == sph::Real(0) || st_error <= sph::Real(0.03)));
+
     std::cout << "{\"cd_mean\":" << cd_mean
               << ",\"cl_mean\":" << cl_mean
               << ",\"cl_rms\":" << cl_rms
@@ -283,6 +311,11 @@ int main(int argc, char** argv) {
               << ",\"re\":" << (u_mean * reference_length / std::max(viscosity, sph::Real(1e-12)))
               << ",\"vy_rms\":" << vy_rms
               << ",\"vmax\":" << vmax
-              << ",\"samples\":" << samples << "}\n";
-    return 0;
+              << ",\"samples\":" << samples
+              << ",\"cd_error\":" << cd_error
+              << ",\"cl_error\":" << cl_error
+              << ",\"st_error\":" << st_error
+              << ",\"gate_pass\":" << (gate_pass ? "true" : "false")
+              << "}\n";
+    return gate && !gate_pass ? 2 : 0;
 }
