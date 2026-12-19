@@ -206,6 +206,9 @@ if(SPH_BUILD_TESTS)
     add_executable(sph-p1-model-tests tests/test_p1_models.cpp)
     target_link_libraries(sph-p1-model-tests PRIVATE sph_core)
     add_test(NAME sph-p1-model-tests COMMAND sph-p1-model-tests)
+
+    add_executable(sph-cylinder-benchmark tests/benchmark_cylinder.cpp)
+    target_link_libraries(sph-cylinder-benchmark PRIVATE sph_core)
 endif()
 
 if(SPH_BUILD_EXAMPLES)

@@ -424,6 +424,20 @@ ctest --test-dir build/gcc9 --output-on-failure
 
 当前覆盖：核函数归一化与导数、邻域表与暴力搜索一致性、晶格密度、EOS、配置解析、1D/3D 场景构建、2D 溃坝短时稳定性。
 
+### 圆柱基准工具
+
+构建 `sph-cylinder-benchmark` 后，可用环境变量扫描圆柱绕流参数并输出 `Cd/Cl/St/Re` JSON：
+
+```powershell
+$env:SPH_HALF_HEIGHT="1.0"
+$env:SPH_GRAVITY="0.15"
+$env:SPH_STEPS="1000"
+$env:SPH_WARMUP="300"
+.\build\p0\Release\sph-cylinder-benchmark.exe
+```
+
+可调参数：`SPH_SPACING`、`SPH_GRID`、`SPH_DT`、`SPH_STEPS`、`SPH_WARMUP`、`SPH_XSPH`、`SPH_ALPHA`、`SPH_VISCOSITY`、`SPH_GRAVITY`、`SPH_PERTURB`、`SPH_HALF_HEIGHT`；设置 `SPH_CSV=1` 会把 `Cl` 时间序列写到标准错误。
+
 ## 工具链
 
 - Windows：Visual Studio 2017（x64，`Visual Studio 15 2017`）

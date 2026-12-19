@@ -1,0 +1,247 @@
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "sph/sph.hpp"
+
+#if defined(SPH_HAS_KOKKOS)
+using Backend = sph::backend::KokkosBackend;
+
+struct KokkosGuard {
+    KokkosGuard(int& argc, char** argv) { Kokkos::initialize(argc, argv); }
+    ~KokkosGuard() { Kokkos::finalize(); }
+};
+#else
+using Backend = sph::backend::SerialBackend;
+
+struct KokkosGuard {
+    KokkosGuard(int&, char**) {}
+};
+#endif
+
+namespace {
+
+sph::Real env_real(const char* name, sph::Real fallback) {
+    const char* value = std::getenv(name);
+    return value ? static_cast<sph::Real>(std::atof(value)) : fallback;
+}
+
+int env_int(const char* name, int fallback) {
+    const char* value = std::getenv(name);
+    return value ? std::atoi(value) : fallback;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    KokkosGuard kokkos(argc, argv);
+
+    const sph::Real spacing = env_real("SPH_SPACING", sph::Real(0.025));
+    const sph::Real h = sph::Real(2) * spacing;
+    const sph::Real grid_spacing = env_real("SPH_GRID", spacing);
+    const sph::Real dt = env_real("SPH_DT", sph::Real(1e-2));
+    const int steps = env_int("SPH_STEPS", 300);
+    const int warmup = env_int("SPH_WARMUP", 100);
+    const sph::Real xsph = env_real("SPH_XSPH", sph::Real(0.05));
+    const sph::Real alpha = env_real("SPH_ALPHA", sph::Real(0.05));
+    const sph::Real viscosity = env_real("SPH_VISCOSITY", sph::Real(0.001));
+    const sph::Real gravity_x = env_real("SPH_GRAVITY", sph::Real(0.05));
+    const sph::Real perturbation = env_real("SPH_PERTURB", sph::Real(0.01));
+    const sph::Real half_height = env_real("SPH_HALF_HEIGHT", sph::Real(0.5));
+    const sph::Real diameter = sph::Real(0.1);
+    const sph::Vec3 center(sph::Real(0.4), sph::Real(0), sph::Real(0));
+
+    std::ostringstream config_text;
+    config_text << "scene = cylinder_flow\n"
+                << "dimension = 2\n"
+                << "spacing = " << spacing << "\n"
+                << "h = " << h << "\n"
+                << "rho0 = 1000\n"
+                << "c0 = 10\n"
+                << "alpha = " << alpha << "\n"
+                << "domain_min = 0 " << (-half_height) << " 0\n"
+                << "domain_max = 1.6 " << half_height << " 0\n"
+                << "periodic = 1 0 0\n"
+                << "obstacle_diameter = " << diameter << "\n"
+                << "obstacle_center = 0.4 0 0\n"
+                << "inflow_velocity = 1 0 0\n"
+                << "boundary_layers = 2\n"
+                << "boundary_x_min = wall\n"
+                << "boundary_x_max = wall\n"
+                << "boundary_y_min = no_slip_wall\n"
+                << "boundary_y_max = no_slip_wall\n"
+                << "gravity = " << gravity_x << " 0 0\n";
+
+    std::istringstream input(config_text.str());
+    const sph::io::Config cfg = sph::io::Config::parse(input);
+    auto scene = sph::sim::make_scene<Backend>(cfg);
+    scene.params.kinematic_viscosity = viscosity;
+    scene.params.incompressible_projection = true;
+    scene.params.grid_projection = true;
+    scene.params.projection_grid_spacing = grid_spacing;
+    scene.params.projection_relaxation = sph::Real(1);
+    scene.params.xsph_strength = xsph;
+    scene.params.implicit_pressure_preconditioner =
+        sph::linalg::PreconditionerKind::Jacobi;
+    scene.params.implicit_pressure_options.relative_tolerance = sph::Real(1e-8);
+
+    sph::physics::SphSolver<Backend> solver(scene.domain, scene.params);
+    solver.particles() = scene.particles;
+    sph::boundary::BoundaryConditions boundaries;
+    boundaries.x_min = sph::boundary::FaceBoundary::wall();
+    boundaries.x_max = sph::boundary::FaceBoundary::wall();
+    boundaries.y_min = sph::boundary::FaceBoundary::no_slip_wall();
+    boundaries.y_max = sph::boundary::FaceBoundary::no_slip_wall();
+    solver.set_boundary_conditions(boundaries);
+
+    if (perturbation != sph::Real(0)) {
+        sph::backend::HostBuffer<Backend, sph::Vec3> velocity(
+            solver.particles().velocity, true);
+        sph::backend::HostBuffer<Backend, sph::Vec3> position(
+            solver.particles().position, false);
+        sph::backend::HostBuffer<Backend, sph::Index> material(
+            solver.particles().material, false);
+        for (sph::Size i = 0; i < solver.particles().local_count; ++i) {
+            if (material[i] == sph::material_boundary) continue;
+            const sph::Real dx = position[i].x - center.x;
+            const sph::Real dy = position[i].y - center.y;
+            const sph::Real sigma = sph::Real(0.1);
+            const sph::Real gaussian = std::exp(
+                -(dx * dx + dy * dy) / (sph::Real(2) * sigma * sigma));
+            velocity[i].x += -perturbation * (dy / sigma) * gaussian;
+            velocity[i].y += perturbation * (dx / sigma) * gaussian;
+        }
+    }
+
+    const sph::physics::BoundaryRegion region(center, sph::Real(0.12));
+    std::vector<sph::Real> cl_history;
+    std::vector<sph::Real> time_history;
+    sph::Real cd_sum = sph::Real(0);
+    sph::Real cl_sum = sph::Real(0);
+    sph::Real cl2_sum = sph::Real(0);
+    sph::Real speed_sum = sph::Real(0);
+    sph::Real vy2_sum = sph::Real(0);
+    sph::Real vy_samples = sph::Real(0);
+    sph::Real vmax = sph::Real(0);
+    int samples = 0;
+
+    for (int step = 0; step < steps; ++step) {
+        solver.step(dt);
+
+        sph::backend::HostBuffer<Backend, sph::Vec3> velocity(
+            solver.particles().velocity, false);
+        sph::backend::HostBuffer<Backend, sph::Index> material(
+            solver.particles().material, false);
+        sph::Real local_vmax = sph::Real(0);
+        sph::Real local_u = sph::Real(0);
+        sph::Size fluid_count = 0;
+        for (sph::Size i = 0; i < solver.particles().local_count; ++i) {
+            if (material[i] == sph::material_boundary) continue;
+            const sph::Real speed = sph::norm(velocity[i]);
+            local_vmax = std::max(local_vmax, speed);
+            local_u += velocity[i].x;
+            ++fluid_count;
+        }
+        vmax = std::max(vmax, local_vmax);
+        for (sph::Size i = 0; i < solver.particles().local_count; ++i) {
+            if (material[i] == sph::material_boundary) continue;
+            vy2_sum += velocity[i].y * velocity[i].y;
+            vy_samples += sph::Real(1);
+        }
+        const sph::Real u_mean = fluid_count > 0
+                                     ? local_u / static_cast<sph::Real>(fluid_count)
+                                     : sph::Real(0);
+        if (step + 1 <= warmup) continue;
+
+        const sph::physics::HydrodynamicForce force =
+            sph::physics::boundary_hydrodynamic_force<Backend>(
+                solver.particles(), solver.cells(), solver.domain(), h, 2,
+                viscosity, sph::math::ViscosityScheme::Standard, center,
+                nullptr, &region, false);
+        const sph::Real reference_speed = std::max(u_mean, sph::Real(1e-6));
+        const sph::Real cd = sph::physics::drag_coefficient(
+            force.force, scene.params.rho0, reference_speed, diameter);
+        const sph::Real cl = sph::physics::lift_coefficient(
+            force.force, scene.params.rho0, reference_speed, diameter);
+        cd_sum += cd;
+        cl_sum += cl;
+        cl2_sum += cl * cl;
+        speed_sum += u_mean;
+        cl_history.push_back(cl);
+        time_history.push_back((step + 1) * dt);
+        if (std::getenv("SPH_CSV")) {
+            std::cerr << (step + 1) * dt << "," << cl << "\n";
+        }
+        ++samples;
+    }
+
+    const sph::Real cd_mean = samples > 0 ? cd_sum / samples : sph::Real(0);
+    const sph::Real cl_mean = samples > 0 ? cl_sum / samples : sph::Real(0);
+    const sph::Real cl_rms =
+        samples > 0 ? std::sqrt(cl2_sum / samples) : sph::Real(0);
+    const sph::Real u_mean = samples > 0 ? speed_sum / samples : sph::Real(0);
+    const sph::Real vy_rms = vy_samples > 0
+                               ? std::sqrt(vy2_sum / vy_samples)
+                               : sph::Real(0);
+
+    // Low-pass Cl before crossing detection.  The projection can leave a
+    // high-frequency mode on top of the vortex-shedding signal.
+    const int smooth_window = std::max(1, static_cast<int>(sph::Real(0.1) / dt));
+    std::vector<sph::Real> cl_smooth(cl_history.size(), sph::Real(0));
+    for (sph::Size i = 0; i < cl_history.size(); ++i) {
+        const sph::Size begin =
+            i > static_cast<sph::Size>(smooth_window / 2)
+                ? i - static_cast<sph::Size>(smooth_window / 2)
+                : 0;
+        const sph::Size end = std::min(
+            cl_history.size(),
+            i + static_cast<sph::Size>(smooth_window / 2) + 1);
+        for (sph::Size j = begin; j < end; ++j) {
+            cl_smooth[i] += cl_history[j];
+        }
+        cl_smooth[i] /= static_cast<sph::Real>(end - begin);
+    }
+    sph::Real smooth2_sum = sph::Real(0);
+    for (sph::Size i = 0; i < cl_smooth.size(); ++i) {
+        smooth2_sum += cl_smooth[i] * cl_smooth[i];
+    }
+    const sph::Real smooth_rms =
+        cl_smooth.empty()
+            ? sph::Real(0)
+            : std::sqrt(smooth2_sum / static_cast<sph::Real>(cl_smooth.size()));
+    const sph::Real crossing_threshold = sph::Real(0.2) * smooth_rms;
+    sph::Real period_sum = sph::Real(0);
+    int period_count = 0;
+    sph::Real last_crossing = sph::Real(-1);
+    for (sph::Size i = 1; i < cl_smooth.size(); ++i) {
+        if (cl_smooth[i - 1] < -crossing_threshold &&
+            cl_smooth[i] >= -crossing_threshold) {
+            if (last_crossing >= sph::Real(0)) {
+                period_sum += time_history[i] - last_crossing;
+                ++period_count;
+            }
+            last_crossing = time_history[i];
+        }
+    }
+    const sph::Real period = period_count > 0
+                                 ? period_sum / static_cast<sph::Real>(period_count)
+                                 : sph::Real(0);
+    const sph::Real st = (period > sph::Real(0) && cl_rms > sph::Real(1e-6))
+                             ? diameter / (std::max(u_mean, sph::Real(1e-6)) * period)
+                             : sph::Real(0);
+
+    std::cout << "{\"cd_mean\":" << cd_mean
+              << ",\"cl_mean\":" << cl_mean
+              << ",\"cl_rms\":" << cl_rms
+              << ",\"st\":" << st
+              << ",\"u_mean\":" << u_mean
+              << ",\"re\":" << (u_mean * diameter / std::max(viscosity, sph::Real(1e-12)))
+              << ",\"vy_rms\":" << vy_rms
+              << ",\"vmax\":" << vmax
+              << ",\"samples\":" << samples << "}\n";
+    return 0;
+}
