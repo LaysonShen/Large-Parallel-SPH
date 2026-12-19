@@ -421,7 +421,8 @@ int main(int argc, char** argv) {
     const sph::Real domain_max_x =
         env_real("SPH_DOMAIN_MAX_X", naca ? sph::Real(2.0) : sph::Real(1.6));
     const sph::Real chord = env_real("SPH_CHORD", sph::Real(0.5));
-    const sph::Real angle = env_real("SPH_ANGLE", sph::Real(5));
+    const sph::Real angle = env_real("SPH_ANGLE", sph::Real(5)) *
+        3.14159265358979323846 / 180.0;
     const sph::Real reference_length = naca ? chord : sph::Real(0.1);
     const sph::Real region_radius = naca ? sph::Real(0.4) : sph::Real(0.12);
     const sph::Vec3 center(naca ? sph::Real(0.75) : sph::Real(0.4),
