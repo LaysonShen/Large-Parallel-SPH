@@ -118,13 +118,10 @@ int run_grid_benchmark() {
                 const sph::Real y = -half_height + static_cast<sph::Real>(j) * dy;
                 const sph::Real rx = x - center.x;
                 const sph::Real ry = y - center.y;
-                const sph::Real above = std::exp(
-                    -((rx - 0.05) * (rx - 0.05) +
-                      (ry - 0.08) * (ry - 0.08)) / 0.005);
-                const sph::Real below = std::exp(
-                    -((rx - 0.05) * (rx - 0.05) +
-                      (ry + 0.08) * (ry + 0.08)) / 0.005);
-                grid.v(i, j) += perturbation * (above - below);
+                const sph::Real gaussian =
+                    std::exp(-(rx * rx + ry * ry) / 0.02);
+                grid.u(i, j) += -perturbation * ry * gaussian;
+                grid.v(i, j) += perturbation * rx * gaussian;
             }
         }
     }
@@ -172,6 +169,9 @@ int run_grid_benchmark() {
         speed_sum += u_mean;
         cl_history.push_back(cl);
         ++samples;
+        if (std::getenv("SPH_CSV")) {
+            std::cerr << (step + 1) * dt << "," << cl << "\n";
+        }
         if (print_interval > 0 && (step + 1) % print_interval == 0) {
             std::cerr << "step " << (step + 1)
                       << " cd=" << (cd_sum / static_cast<sph::Real>(samples))
@@ -187,7 +187,7 @@ int run_grid_benchmark() {
     const sph::Real u_mean = samples > 0 ? speed_sum / samples : 0;
     const sph::Real vy_rms =
         vy_samples > 0 ? std::sqrt(vy2_sum / vy_samples) : 0;
-    sph::Real st = 0;
+    sph::Real st_fft = 0;
     if (cl_rms > 1e-6 && cl_history.size() > 8) {
         const sph::Size n = cl_history.size();
         int best_k = 0;
@@ -215,7 +215,31 @@ int run_grid_benchmark() {
             const sph::Real frequency =
                 static_cast<sph::Real>(best_k) /
                 (static_cast<sph::Real>(n) * dt);
-            if (frequency > 0) st = reference_length / (u_mean * frequency);
+            if (frequency > 0) st_fft = reference_length / (u_mean * frequency);
+        }
+    }
+    sph::Real st = 0;
+    if (cl_rms > 1e-6 && cl_history.size() > 8 && u_mean > 1e-6) {
+        std::vector<sph::Real> crossings;
+        for (sph::Size i = 1; i < cl_history.size(); ++i) {
+            const sph::Real a = cl_history[i - 1] - cl_mean;
+            const sph::Real b = cl_history[i] - cl_mean;
+            if (a < 0 && b >= 0) {
+                const sph::Real fraction = -a / (b - a);
+                crossings.push_back(
+                    (static_cast<sph::Real>(i - 1) + fraction) * dt);
+            }
+        }
+        std::vector<sph::Real> periods;
+        for (sph::Size i = 1; i < crossings.size(); ++i) {
+            periods.push_back(crossings[i] - crossings[i - 1]);
+        }
+        if (!periods.empty()) {
+            const sph::Size start = (periods.size() * 3) / 4;
+            std::vector<sph::Real> tail(periods.begin() + start, periods.end());
+            std::sort(tail.begin(), tail.end());
+            const sph::Real period = tail[tail.size() / 2];
+            if (period > 1e-9) st = reference_length / (u_mean * period);
         }
     }
     auto relative_error = [](sph::Real value, sph::Real reference) {
@@ -235,6 +259,7 @@ int run_grid_benchmark() {
               << ",\"cl_rms\":" << cl_rms
               << ",\"cm_mean\":" << cm_mean
               << ",\"st\":" << st
+              << ",\"st_fft\":" << st_fft
               << ",\"u_mean\":" << u_mean
               << ",\"re\":" << (u_mean * reference_length /
                                 std::max(viscosity, sph::Real(1e-12)))

@@ -226,7 +226,12 @@ private:
                 const Real my = y - Real(0.5) * dt * v0;
                 const Real um = sample_u(mx, my);
                 const Real vm = sample_v(mx, my);
-                un[uface(i, j)] = sample_u(x - dt * um, y - dt * vm);
+                const Real xb = x - dt * um;
+                const Real yb = y - dt * vm;
+                const Real ub = sample_u(xb, yb);
+                const Real vb = sample_v(xb, yb);
+                const Real uf = sample_u(xb + dt * ub, yb + dt * vb);
+                un[uface(i, j)] = ub + Real(0.5) * (u0 - uf);
             }
         }
         for (int j = 0; j <= ny_; ++j) {
@@ -243,7 +248,12 @@ private:
                 const Real my = y - Real(0.5) * dt * v0;
                 const Real um = sample_u(mx, my);
                 const Real vm = sample_v(mx, my);
-                vn[vface(i, j)] = sample_v(x - dt * um, y - dt * vm);
+                const Real xb = x - dt * um;
+                const Real yb = y - dt * vm;
+                const Real ub = sample_u(xb, yb);
+                const Real vb = sample_v(xb, yb);
+                const Real vf = sample_v(xb + dt * ub, yb + dt * vb);
+                vn[vface(i, j)] = vb + Real(0.5) * (v0 - vf);
             }
         }
         u_.swap(un);
