@@ -64,6 +64,8 @@ int main(int argc, char** argv) {
     const sph::Real st_reference =
         env_real("SPH_ST_REF", naca ? sph::Real(0) : sph::Real(0.165));
     const sph::Real half_height = env_real("SPH_HALF_HEIGHT", sph::Real(0.5));
+    const sph::Real domain_max_x =
+        env_real("SPH_DOMAIN_MAX_X", naca ? sph::Real(2.0) : sph::Real(1.6));
     const sph::Real chord = env_real("SPH_CHORD", sph::Real(0.5));
     const sph::Real angle = env_real("SPH_ANGLE", sph::Real(5));
     const sph::Real reference_length = naca ? chord : sph::Real(0.1);
@@ -86,7 +88,8 @@ int main(int argc, char** argv) {
                 << "gravity = " << gravity_x << " 0 0\n";
     if (naca) {
         config_text << "domain_min = -0.5 " << (-half_height) << " 0\n"
-                    << "domain_max = 2.0 " << half_height << " 0\n"
+                    << "domain_max = " << domain_max_x << " " << half_height
+                    << " 0\n"
                     << "chord = " << chord << "\n"
                     << "angle_of_attack = " << angle << "\n"
                     << "airfoil_leading_edge = 0.5 0 0\n"
@@ -97,7 +100,8 @@ int main(int argc, char** argv) {
                     << "boundary_y_max = far_field\n";
     } else {
         config_text << "domain_min = 0 " << (-half_height) << " 0\n"
-                    << "domain_max = 1.6 " << half_height << " 0\n"
+                    << "domain_max = " << domain_max_x << " " << half_height
+                    << " 0\n"
                     << "obstacle_diameter = " << reference_length << "\n"
                     << "obstacle_center = 0.4 0 0\n"
                     << "boundary_x_min = wall\n"
@@ -114,6 +118,8 @@ int main(int argc, char** argv) {
     scene.params.grid_projection = true;
     scene.params.projection_grid_spacing = grid_spacing;
     scene.params.projection_relaxation = sph::Real(1);
+    scene.params.projection_force_center = center;
+    scene.params.projection_force_radius = region_radius;
     scene.params.xsph_strength = xsph;
     scene.params.implicit_pressure_preconditioner =
         sph::linalg::PreconditionerKind::Jacobi;
@@ -137,6 +143,7 @@ int main(int argc, char** argv) {
         boundaries.y_max = sph::boundary::FaceBoundary::no_slip_wall();
     }
     solver.set_boundary_conditions(boundaries);
+    const sph::physics::BoundaryRegion region(center, region_radius);
 
     if (perturbation != sph::Real(0)) {
         sph::backend::HostBuffer<Backend, sph::Vec3> velocity(
@@ -157,13 +164,15 @@ int main(int argc, char** argv) {
         }
     }
 
-    const sph::physics::BoundaryRegion region(center, region_radius);
     std::vector<sph::Real> cl_history;
     std::vector<sph::Real> time_history;
     sph::Real cd_sum = sph::Real(0);
     sph::Real cl_sum = sph::Real(0);
     sph::Real cl2_sum = sph::Real(0);
     sph::Real cm_sum = sph::Real(0);
+    sph::Real cd_grid_sum = sph::Real(0);
+    sph::Real cl_grid_sum = sph::Real(0);
+    sph::Real cm_grid_sum = sph::Real(0);
     sph::Real speed_sum = sph::Real(0);
     sph::Real vy2_sum = sph::Real(0);
     sph::Real vy_samples = sph::Real(0);
@@ -203,6 +212,8 @@ int main(int argc, char** argv) {
                 solver.particles(), solver.cells(), solver.domain(), h, 2,
                 viscosity, sph::math::ViscosityScheme::Standard, center,
                 nullptr, &region, false);
+        const sph::Vec3 body_force = solver.last_projection().body_force;
+        const sph::Vec3 body_moment = solver.last_projection().body_moment;
         const sph::Real reference_speed = std::max(u_mean, sph::Real(1e-6));
         const sph::Real cd = sph::physics::drag_coefficient(
             force.force, scene.params.rho0, reference_speed, reference_length);
@@ -211,6 +222,16 @@ int main(int argc, char** argv) {
         const sph::Real cm = sph::physics::moment_coefficient(
             force.moment, scene.params.rho0, reference_speed,
             reference_length, reference_length);
+        const sph::Real cd_grid = sph::physics::drag_coefficient(
+            body_force, scene.params.rho0, reference_speed, reference_length);
+        const sph::Real cl_grid = sph::physics::lift_coefficient(
+            body_force, scene.params.rho0, reference_speed, reference_length);
+        const sph::Real cm_grid = sph::physics::moment_coefficient(
+            body_moment, scene.params.rho0, reference_speed,
+            reference_length, reference_length);
+        cd_grid_sum += cd_grid;
+        cl_grid_sum += cl_grid;
+        cm_grid_sum += cm_grid;
 
         cd_sum += cd;
         cl_sum += cl;
@@ -238,6 +259,12 @@ int main(int argc, char** argv) {
     const sph::Real cl_rms =
         samples > 0 ? std::sqrt(cl2_sum / samples) : sph::Real(0);
     const sph::Real cm_mean = samples > 0 ? cm_sum / samples : sph::Real(0);
+    const sph::Real cd_grid_mean =
+        samples > 0 ? cd_grid_sum / samples : sph::Real(0);
+    const sph::Real cl_grid_mean =
+        samples > 0 ? cl_grid_sum / samples : sph::Real(0);
+    const sph::Real cm_grid_mean =
+        samples > 0 ? cm_grid_sum / samples : sph::Real(0);
     const sph::Real u_mean = samples > 0 ? speed_sum / samples : sph::Real(0);
     const sph::Real vy_rms = vy_samples > 0
                                ? std::sqrt(vy2_sum / vy_samples)
@@ -256,7 +283,7 @@ int main(int argc, char** argv) {
             cl_history.size(),
             i + static_cast<sph::Size>(smooth_window / 2) + 1);
         for (sph::Size j = begin; j < end; ++j) {
-            cl_smooth[i] += cl_history[j];
+            cl_smooth[i] += cl_history[j] - cl_mean;
         }
         cl_smooth[i] /= static_cast<sph::Real>(end - begin);
     }
@@ -289,6 +316,43 @@ int main(int argc, char** argv) {
                              ? reference_length / (std::max(u_mean, sph::Real(1e-6)) * period)
                              : sph::Real(0);
 
+    sph::Real st_fft = sph::Real(0);
+    if (cl_rms > sph::Real(1e-6) && cl_history.size() > 8) {
+        const sph::Size n = cl_history.size();
+        int best_k = 0;
+        sph::Real best_power = sph::Real(0);
+        for (sph::Size k = 1; k < n / 2; ++k) {
+            sph::Real re = sph::Real(0);
+            sph::Real im = sph::Real(0);
+            for (sph::Size i = 0; i < n; ++i) {
+                const sph::Real window =
+                    sph::Real(0.5) -
+                    sph::Real(0.5) * std::cos(
+                        sph::Real(6.283185307179586) *
+                        static_cast<sph::Real>(i) /
+                        static_cast<sph::Real>(n - 1));
+                const sph::Real value = (cl_history[i] - cl_mean) * window;
+                const sph::Real phase =
+                    sph::Real(6.283185307179586) *
+                    static_cast<sph::Real>(k * i) / static_cast<sph::Real>(n);
+                re += value * std::cos(phase);
+                im -= value * std::sin(phase);
+            }
+            const sph::Real power = re * re + im * im;
+            if (power > best_power) {
+                best_power = power;
+                best_k = static_cast<int>(k);
+            }
+        }
+        if (best_k > 0 && u_mean > sph::Real(1e-6)) {
+            const sph::Real frequency =
+                static_cast<sph::Real>(best_k) /
+                (static_cast<sph::Real>(n) * dt);
+            if (frequency > sph::Real(0)) {
+                st_fft = reference_length / (u_mean * frequency);
+            }
+        }
+    }
     auto relative_error = [](sph::Real value, sph::Real reference) {
         return std::fabs(reference) > sph::Real(1e-14)
                    ? std::fabs(value - reference) / std::fabs(reference)
@@ -306,7 +370,11 @@ int main(int argc, char** argv) {
               << ",\"cl_mean\":" << cl_mean
               << ",\"cl_rms\":" << cl_rms
               << ",\"cm_mean\":" << cm_mean
+              << ",\"cd_grid\":" << cd_grid_mean
+              << ",\"cl_grid\":" << cl_grid_mean
+              << ",\"cm_grid\":" << cm_grid_mean
               << ",\"st\":" << st
+              << ",\"st_fft\":" << st_fft
               << ",\"u_mean\":" << u_mean
               << ",\"re\":" << (u_mean * reference_length / std::max(viscosity, sph::Real(1e-12)))
               << ",\"vy_rms\":" << vy_rms

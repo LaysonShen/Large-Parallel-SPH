@@ -99,6 +99,8 @@ public:
         Real particle_shifting;
         bool grid_projection;
         Real projection_grid_spacing;
+        Vec3 projection_force_center;
+        Real projection_force_radius;
         linalg::SolverKind implicit_pressure_solver;
         linalg::PreconditionerKind implicit_pressure_preconditioner;
         linalg::SolverOptions implicit_pressure_options;
@@ -135,7 +137,8 @@ public:
               incompressible_projection(false),
               projection_relaxation(Real(1)), xsph_strength(Real(0)),
               particle_shifting(Real(0)), grid_projection(false),
-              projection_grid_spacing(Real(0)),
+              projection_grid_spacing(Real(0)), projection_force_center(),
+              projection_force_radius(Real(0)),
               implicit_pressure_solver(linalg::SolverKind::BiCGSTAB),
               implicit_pressure_preconditioner(
                   linalg::PreconditionerKind::IluZero),
@@ -157,6 +160,9 @@ public:
 
     const Params& params() const { return params_; }
     const Domain& domain() const { return domain_; }
+    const PressureProjectionResult& last_projection() const {
+        return last_projection_;
+    }
 
     const boundary::BoundaryConditions& boundary_conditions() const {
         return boundary_conditions_;
@@ -201,7 +207,9 @@ public:
                       params_.implicit_pressure_solver,
                       params_.implicit_pressure_preconditioner,
                       params_.implicit_pressure_options,
-                      params_.projection_relaxation)
+                      params_.projection_relaxation,
+                      params_.projection_force_center,
+                      params_.projection_force_radius)
                 : incompressible_pressure_projection(
                       particles_, cells_, domain_, params_.h,
                       params_.dimension, params_.rho0, dt,
@@ -210,6 +218,7 @@ public:
                       params_.implicit_pressure_preconditioner,
                       params_.implicit_pressure_options,
                       params_.projection_relaxation);
+        last_projection_ = projection;
         if (!projection.converged) {
             throw std::runtime_error(
                 "incompressible pressure projection did not converge");
@@ -954,7 +963,8 @@ private:
                     params_.rho0, dt, params_.implicit_pressure_solver,
                     params_.implicit_pressure_preconditioner,
                     params_.implicit_pressure_options);
-            if (!projection.converged) {
+            last_projection_ = projection;
+        if (!projection.converged) {
                 throw std::runtime_error(
                     "implicit pressure projection did not converge");
             }
@@ -1269,6 +1279,7 @@ private:
     RealView strain_magnitude_;
     Vec3View velocity_delta_;
     Vec3View position_delta_;
+    PressureProjectionResult last_projection_;
     Real elapsed_time_ = Real(0);
 };
 

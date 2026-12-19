@@ -28,12 +28,14 @@ struct PressureProjectionResult {
     Real max_divergence_after;
     Real pressure_min;
     Real pressure_max;
+    Vec3 body_force;
+    Vec3 body_moment;
 
     PressureProjectionResult()
         : iterations(0), residual_norm(Real(0)), converged(false),
           max_density_error(Real(0)), max_divergence_before(Real(0)),
           max_divergence_after(Real(0)), pressure_min(Real(0)),
-          pressure_max(Real(0)) {}
+          pressure_max(Real(0)), body_force(), body_moment() {}
 };
 
 // Density-invariance pressure projection.  The SPH pressure Laplacian is

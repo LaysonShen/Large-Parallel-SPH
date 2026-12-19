@@ -51,7 +51,8 @@ PressureProjectionResult grid_incompressible_pressure_projection(
         linalg::PreconditionerKind preconditioner =
             linalg::PreconditionerKind::IluZero,
         const linalg::SolverOptions& options = linalg::SolverOptions(),
-        Real relaxation = Real(1)) {
+        Real relaxation = Real(1), const Vec3& force_center = Vec3(),
+        Real force_radius = Real(0)) {
     PressureProjectionResult result;
     const Size particle_count = particles.local_count;
     if (dimension != 2 || particle_count == 0 || !(dt > Real(0)) ||
@@ -408,6 +409,60 @@ PressureProjectionResult grid_incompressible_pressure_projection(
         }
     }
 
+    if (force_radius > Real(0)) {
+        const Real radius2 = force_radius * force_radius;
+        for (int j = 0; j < ny; ++j) {
+            for (int i = 0; i <= nx; ++i) {
+                const bool left_inside = i > 0;
+                const bool right_inside = i < nx;
+                const bool left_solid =
+                    left_inside && solid[cell_index(i - 1, j)];
+                const bool right_solid =
+                    right_inside && solid[cell_index(i, j)];
+                if (left_solid == right_solid) continue;
+                const Size fluid_cell = left_solid ? cell_index(i, j)
+                                                  : cell_index(i - 1, j);
+                const Vec3 face_center(
+                    domain.lower.x + static_cast<Real>(i) * dx,
+                    domain.lower.y +
+                        (static_cast<Real>(j) + Real(0.5)) * dy,
+                    Real(0));
+                if (norm2(face_center - force_center) > radius2) continue;
+                const Real sign = left_solid ? Real(-1) : Real(1);
+                const Vec3 force(sign * pressure[fluid_cell] * dy,
+                                 Real(0), Real(0));
+                result.body_force += force;
+                result.body_moment +=
+                    cross(face_center - force_center, force);
+            }
+        }
+        for (int j = 0; j <= ny; ++j) {
+            for (int i = 0; i < nx; ++i) {
+                const bool lower_inside = j > 0;
+                const bool upper_inside = j < ny;
+                const bool lower_solid =
+                    lower_inside && solid[cell_index(i, j - 1)];
+                const bool upper_solid =
+                    upper_inside && solid[cell_index(i, j)];
+                if (lower_solid == upper_solid) continue;
+                const Size fluid_cell = lower_solid ? cell_index(i, j)
+                                                   : cell_index(i, j - 1);
+                const Vec3 face_center(
+                    domain.lower.x +
+                        (static_cast<Real>(i) + Real(0.5)) * dx,
+                    domain.lower.y + static_cast<Real>(j) * dy,
+                    Real(0));
+                if (norm2(face_center - force_center) > radius2) continue;
+                const Real sign = lower_solid ? Real(-1) : Real(1);
+                const Vec3 force(Real(0),
+                                 sign * pressure[fluid_cell] * dx,
+                                 Real(0));
+                result.body_force += force;
+                result.body_moment +=
+                    cross(face_center - force_center, force);
+            }
+        }
+    }
     for (int j = 0; j < ny; ++j) {
         for (int i = 0; i <= nx; ++i) {
             Real gradient = Real(0);
@@ -511,6 +566,7 @@ PressureProjectionResult grid_incompressible_pressure_projection(
         Real su = Real(0);
         Real sv = Real(0);
         Real sp = Real(0);
+        Real sp_weight = Real(0);
         Real sw = Real(0);
         for (int b = 0; b < 2; ++b) {
             for (int a = 0; a < 2; ++a) {
@@ -520,7 +576,10 @@ PressureProjectionResult grid_incompressible_pressure_projection(
                 const Size c = cell_index(ci, cj);
                 su += w * uc[c];
                 sv += w * vc[c];
-                sp += w * pressure[c];
+                if (!solid[c]) {
+                    sp += w * pressure[c];
+                    sp_weight += w;
+                }
                 sw += w;
             }
         }
@@ -531,7 +590,8 @@ PressureProjectionResult grid_incompressible_pressure_projection(
             position[p] += (new_velocity - old_velocity) * dt;
         }
         velocity[p] = new_velocity;
-        particle_pressure[p] = sw > Real(0) ? sp / sw : Real(0);
+        particle_pressure[p] =
+            sp_weight > Real(0) ? sp / sp_weight : Real(0);
     }
 
     for (int j = 0; j < ny; ++j) {
