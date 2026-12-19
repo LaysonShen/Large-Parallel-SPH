@@ -93,4 +93,4 @@ P1 的重点调整为 **离散格式、矩阵求解、湍流模型**，详见 [`
 ## 已知限制
 
 - 定量圆柱/NACA0012 验证目前标记为 unsupported：现有可压缩 WCSPH 外部绕流在圆柱 Re≈100 下仍给出非物理 Cd/Cl/St；出口海绵层、入口速度斜坡和隐式压力投影尝试均未解决。后续需要专用不可压/低马赫求解器或更完整的远场/壁面处理。
-- 已加入散度驱动的低速不可压 SPH 投影（`incompressible_projection`、`projection_relaxation`），并在周期正弦速度场上验证最大散度下降、均速度和动能行为；圆柱启动探针在欠松弛下保持有界，但 Cd 仍是非物理量级，尚未达到 3% 基准精度。另加入二维笛卡尔粒子-网格 MAC 投影（`grid_projection`、`projection_grid_spacing`），用有限体积压力 Poisson 方程和固壁单元栅格化替代二维 SPH 压力 Laplacian；周期速度场单元测试通过，圆柱定量基准仍在进行中。 新增 `sph-cylinder-benchmark` 参数扫描工具；在 `Re≈113`、1000 步算例中 `St≈0.171`，已接近经典圆柱量级，但 `Cd≈1.13` 与参考值仍有明显偏差，3% 门禁未通过。
+- 已加入散度驱动的低速不可压 SPH 投影（`incompressible_projection`、`projection_relaxation`），并在周期正弦速度场上验证最大散度下降、均速度和动能行为；圆柱启动探针在欠松弛下保持有界，但 Cd 仍是非物理量级，尚未达到 3% 基准精度。另加入二维笛卡尔粒子-网格 MAC 投影（`grid_projection`、`projection_grid_spacing`），用有限体积压力 Poisson 方程和固壁单元栅格化替代二维 SPH 压力 Laplacian；周期速度场单元测试通过，圆柱定量基准仍在进行中。 新增 `sph-flow-benchmark` 参数扫描工具（圆柱与 NACA0012）；在圆柱 `Re≈113`、1000 步算例中 `St≈0.171`，已接近经典量级，但 `Cd≈1.13` 与参考值仍有明显偏差，3% 门禁未通过。NACA0012 在 5° 攻角、约 `Re=440` 的短算例得到 `Cl≈0.27`、`Cd≈0.40`、`Cm≈-0.032`，尚未与可信参考数据对齐。

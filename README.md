@@ -424,19 +424,28 @@ ctest --test-dir build/gcc9 --output-on-failure
 
 当前覆盖：核函数归一化与导数、邻域表与暴力搜索一致性、晶格密度、EOS、配置解析、1D/3D 场景构建、2D 溃坝短时稳定性。
 
-### 圆柱基准工具
+### 绕流基准工具
 
-构建 `sph-cylinder-benchmark` 后，可用环境变量扫描圆柱绕流参数并输出 `Cd/Cl/St/Re` JSON：
+构建 `sph-flow-benchmark` 后，可用环境变量扫描圆柱或 NACA0012 绕流参数，并输出 `Cd/Cl/Cm/St/Re` JSON。`SPH_SCENE` 默认为 `cylinder`。
 
 ```powershell
+# 圆柱
+$env:SPH_SCENE="cylinder"
 $env:SPH_HALF_HEIGHT="1.0"
 $env:SPH_GRAVITY="0.15"
 $env:SPH_STEPS="1000"
 $env:SPH_WARMUP="300"
-.\build\p0\Release\sph-cylinder-benchmark.exe
+.\build\p0\Release\sph-flow-benchmark.exe
+
+# NACA0012，5 度攻角
+$env:SPH_SCENE="naca0012"
+$env:SPH_ANGLE="5"
+$env:SPH_STEPS="300"
+$env:SPH_WARMUP="100"
+.\build\p0\Release\sph-flow-benchmark.exe
 ```
 
-可调参数：`SPH_SPACING`、`SPH_GRID`、`SPH_DT`、`SPH_STEPS`、`SPH_WARMUP`、`SPH_XSPH`、`SPH_ALPHA`、`SPH_VISCOSITY`、`SPH_GRAVITY`、`SPH_PERTURB`、`SPH_HALF_HEIGHT`；设置 `SPH_CSV=1` 会把 `Cl` 时间序列写到标准错误。
+可调参数：`SPH_SCENE`、`SPH_SPACING`、`SPH_GRID`、`SPH_DT`、`SPH_STEPS`、`SPH_WARMUP`、`SPH_XSPH`、`SPH_ALPHA`、`SPH_VISCOSITY`、`SPH_GRAVITY`、`SPH_PERTURB`、`SPH_HALF_HEIGHT`、`SPH_CHORD`、`SPH_ANGLE`；设置 `SPH_CSV=1` 会把 `Cl` 时间序列写到标准错误。
 
 ## 工具链
 
