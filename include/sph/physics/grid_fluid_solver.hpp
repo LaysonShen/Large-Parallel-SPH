@@ -172,6 +172,36 @@ public:
                tx * ty * v(ii1, jj1);
     }
 
+    Real sample_p(Real x, Real y) const {
+        Real fx = (x - x0_) / dx_ - Real(0.5);
+        Real fy = (y - y0_) / dy_ - Real(0.5);
+        if (x_periodic()) {
+            fx = wrap(fx, static_cast<Real>(nx_));
+        } else {
+            fx = clampv(fx, Real(0), static_cast<Real>(nx_ - 1));
+        }
+        fy = clampv(fy, Real(0), static_cast<Real>(ny_ - 1));
+        const int i0 = static_cast<int>(std::floor(fx));
+        const int j0 = static_cast<int>(std::floor(fy));
+        const Real tx = fx - static_cast<Real>(i0);
+        const Real ty = fy - static_cast<Real>(j0);
+        int i1 = i0 + 1;
+        int ii0 = i0;
+        int ii1 = i1;
+        if (x_periodic()) {
+            ii0 = ((i0 % nx_) + nx_) % nx_;
+            ii1 = ((i1 % nx_) + nx_) % nx_;
+        } else {
+            ii0 = std::min(std::max(i0, 0), nx_ - 1);
+            ii1 = std::min(std::max(i1, 0), nx_ - 1);
+        }
+        const int jj0 = std::min(std::max(j0, 0), ny_ - 1);
+        const int jj1 = std::min(std::max(j0 + 1, 0), ny_ - 1);
+        return (Real(1) - tx) * (Real(1) - ty) * p(ii0, jj0) +
+               tx * (Real(1) - ty) * p(ii1, jj0) +
+               (Real(1) - tx) * ty * p(ii0, jj1) +
+               tx * ty * p(ii1, jj1);
+    }
     void step(Real dt, Real kinematic_viscosity, const Vec3& gravity,
               const Vec3& force_center = Vec3(),
               const linalg::SolverOptions& options = linalg::SolverOptions()) {

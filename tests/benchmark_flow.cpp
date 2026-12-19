@@ -110,6 +110,41 @@ int run_grid_benchmark() {
             grid.set_solid(i, j, solid);
         }
     }
+    std::vector<sph::Vec3> surface;
+    if (naca) {
+        surface = sph::preprocess::naca0012_surface(80, chord);
+        for (sph::Size i = 0; i < surface.size(); ++i) {
+            surface[i] = rotate(surface[i], -angle) + sph::Vec3(0.5, 0, 0);
+        }
+    } else {
+        for (int k = 0; k < 64; ++k) {
+            const sph::Real theta =
+                sph::Real(6.283185307179586) * static_cast<sph::Real>(k) /
+                sph::Real(64);
+            surface.push_back(center + sph::Vec3(
+                sph::Real(0.05) * std::cos(theta),
+                sph::Real(0.05) * std::sin(theta), 0));
+        }
+    }
+    auto surface_force = [&](const sph::physics::GridFluid2D& g) {
+        sph::physics::HydrodynamicForce total;
+        for (sph::Size i = 0; i < surface.size(); ++i) {
+            const sph::Vec3 a = surface[i];
+            const sph::Vec3 b = surface[(i + 1) % surface.size()];
+            sph::Vec3 tangent = b - a;
+            const sph::Real ds = sph::norm(tangent);
+            if (!(ds > sph::Real(1e-14))) continue;
+            tangent = tangent / ds;
+            sph::Vec3 normal(-tangent.y, tangent.x, 0);
+            const sph::Vec3 mid = (a + b) * sph::Real(0.5);
+            if (sph::dot(normal, mid - center) < 0) normal = normal * -1;
+            const sph::Real pressure = g.sample_p(mid.x, mid.y);
+            const sph::Vec3 f = normal * (-pressure * ds);
+            total.force += f;
+            total.moment += sph::cross(mid - center, f);
+        }
+        return total;
+    };
     grid.set_uniform_velocity(1, 0);
     if (perturbation != 0) {
         for (int j = 1; j < ny; ++j) {
@@ -131,6 +166,9 @@ int run_grid_benchmark() {
     sph::Real cl_sum = 0;
     sph::Real cl2_sum = 0;
     sph::Real cm_sum = 0;
+    sph::Real cd_mask_sum = 0;
+    sph::Real cl_mask_sum = 0;
+    sph::Real cm_mask_sum = 0;
     sph::Real speed_sum = 0;
     sph::Real vy2_sum = 0;
     int vy_samples = 0;
@@ -156,16 +194,26 @@ int run_grid_benchmark() {
         }
         if (step + 1 <= warmup) continue;
         const sph::Real speed = std::max(u_mean, sph::Real(1e-6));
+        const sph::physics::HydrodynamicForce force = surface_force(grid);
         const sph::Real cd = sph::physics::drag_coefficient(
-            grid.force(), rho0, speed, reference_length);
+            force.force, rho0, speed, reference_length);
         const sph::Real cl = sph::physics::lift_coefficient(
-            grid.force(), rho0, speed, reference_length);
+            force.force, rho0, speed, reference_length);
         const sph::Real cm = sph::physics::moment_coefficient(
+            force.moment, rho0, speed, reference_length, reference_length);
+        const sph::Real cd_mask = sph::physics::drag_coefficient(
+            grid.force(), rho0, speed, reference_length);
+        const sph::Real cl_mask = sph::physics::lift_coefficient(
+            grid.force(), rho0, speed, reference_length);
+        const sph::Real cm_mask = sph::physics::moment_coefficient(
             grid.moment(), rho0, speed, reference_length, reference_length);
         cd_sum += cd;
         cl_sum += cl;
         cl2_sum += cl * cl;
         cm_sum += cm;
+        cd_mask_sum += cd_mask;
+        cl_mask_sum += cl_mask;
+        cm_mask_sum += cm_mask;
         speed_sum += u_mean;
         cl_history.push_back(cl);
         ++samples;
@@ -184,6 +232,9 @@ int run_grid_benchmark() {
     const sph::Real cl_mean = samples > 0 ? cl_sum / samples : 0;
     const sph::Real cl_rms = samples > 0 ? std::sqrt(cl2_sum / samples) : 0;
     const sph::Real cm_mean = samples > 0 ? cm_sum / samples : 0;
+    const sph::Real cd_mask_mean = samples > 0 ? cd_mask_sum / samples : 0;
+    const sph::Real cl_mask_mean = samples > 0 ? cl_mask_sum / samples : 0;
+    const sph::Real cm_mask_mean = samples > 0 ? cm_mask_sum / samples : 0;
     const sph::Real u_mean = samples > 0 ? speed_sum / samples : 0;
     const sph::Real vy_rms =
         vy_samples > 0 ? std::sqrt(vy2_sum / vy_samples) : 0;
@@ -258,6 +309,9 @@ int run_grid_benchmark() {
               << ",\"cl_mean\":" << cl_mean
               << ",\"cl_rms\":" << cl_rms
               << ",\"cm_mean\":" << cm_mean
+              << ",\"cd_mask\":" << cd_mask_mean
+              << ",\"cl_mask\":" << cl_mask_mean
+              << ",\"cm_mask\":" << cm_mask_mean
               << ",\"st\":" << st
               << ",\"st_fft\":" << st_fft
               << ",\"u_mean\":" << u_mean
