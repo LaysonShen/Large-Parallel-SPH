@@ -35,10 +35,227 @@ int env_int(const char* name, int fallback) {
     return value ? std::atoi(value) : fallback;
 }
 
+int run_grid_benchmark() {
+    const char* scene_env = std::getenv("SPH_SCENE");
+    const std::string scene_name = scene_env ? scene_env : "cylinder";
+    const bool naca = scene_name == "naca0012";
+    const sph::Real spacing = env_real("SPH_GRID", env_real("SPH_SPACING", 0.025));
+    const sph::Real dt = env_real("SPH_DT", 0.01);
+    const int steps = env_int("SPH_STEPS", 300);
+    const int warmup = env_int("SPH_WARMUP", 100);
+    const sph::Real viscosity = env_real("SPH_VISCOSITY", 0.001);
+    const sph::Real half_height = env_real("SPH_HALF_HEIGHT", 0.5);
+    const sph::Real chord = env_real("SPH_CHORD", 0.5);
+    const sph::Real angle = env_real("SPH_ANGLE", 5) * 3.14159265358979323846 / 180.0;
+    const sph::Real perturbation = env_real("SPH_PERTURB", 0.01);
+    const int print_interval = env_int("SPH_PRINT_INTERVAL", 0);
+    const bool gate = env_int("SPH_GATE", 0) != 0;
+    const sph::Real gravity_x = env_real(
+        "SPH_GRAVITY", naca ? sph::Real(0.02) : sph::Real(0.15));
+    const sph::Real domain_max_x = env_real(
+        "SPH_DOMAIN_MAX_X", naca ? sph::Real(2.0) : sph::Real(3.2));
+    const sph::Real cd_reference = env_real(
+        "SPH_CD_REF", naca ? sph::Real(0) : sph::Real(1.33));
+    const sph::Real cl_reference = env_real("SPH_CL_REF", 0);
+    const sph::Real st_reference = env_real(
+        "SPH_ST_REF", naca ? sph::Real(0) : sph::Real(0.165));
+    const sph::Real rho0 = 1;
+    const sph::Real reference_length = naca ? chord : sph::Real(0.1);
+    const sph::Vec3 center(naca ? sph::Real(0.75) : sph::Real(0.4), 0, 0);
+    const sph::Real x_min = naca ? sph::Real(-0.5) : sph::Real(0);
+    const int nx = std::max(8, static_cast<int>(
+        std::round((domain_max_x - x_min) / spacing)));
+    const int ny = std::max(8, static_cast<int>(
+        std::round((2 * half_height) / spacing)));
+    const sph::Real dx = (domain_max_x - x_min) / nx;
+    const sph::Real dy = (2 * half_height) / ny;
+
+    sph::physics::GridFluid2D grid(nx, ny, dx, dy, x_min, -half_height);
+    if (naca) {
+        grid.set_boundary(sph::physics::GridFluid2D::inlet(),
+                          sph::physics::GridFluid2D::outlet(),
+                          sph::physics::GridFluid2D::far_field(),
+                          sph::physics::GridFluid2D::far_field(),
+                          sph::Vec3(1, 0, 0));
+    } else {
+        grid.set_boundary(sph::physics::GridFluid2D::periodic(),
+                          sph::physics::GridFluid2D::periodic(),
+                          sph::physics::GridFluid2D::wall(),
+                          sph::physics::GridFluid2D::wall());
+    }
+
+    auto rotate = [](const sph::Vec3& p, sph::Real a) {
+        const sph::Real c = std::cos(a);
+        const sph::Real s = std::sin(a);
+        return sph::Vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z);
+    };
+    for (int j = 0; j < ny; ++j) {
+        for (int i = 0; i < nx; ++i) {
+            const sph::Real x = x_min + (static_cast<sph::Real>(i) + 0.5) * dx;
+            const sph::Real y = -half_height + (static_cast<sph::Real>(j) + 0.5) * dy;
+            bool solid = false;
+            if (naca) {
+                const sph::Vec3 local = rotate(
+                    sph::Vec3(x, y, 0) - sph::Vec3(0.5, 0, 0), angle);
+                if (local.x >= 0 && local.x <= chord) {
+                    const sph::Real thickness =
+                        sph::preprocess::naca4_thickness(local.x / chord, 0.12) * chord;
+                    solid = std::fabs(local.y) < thickness + 0.25 * dy;
+                }
+            } else {
+                const sph::Real ddx = x - center.x;
+                const sph::Real ddy = y - center.y;
+                solid = ddx * ddx + ddy * ddy < 0.05 * 0.05;
+            }
+            grid.set_solid(i, j, solid);
+        }
+    }
+    grid.set_uniform_velocity(1, 0);
+    if (perturbation != 0) {
+        for (int j = 1; j < ny; ++j) {
+            for (int i = 0; i < nx; ++i) {
+                const sph::Real x = x_min + (static_cast<sph::Real>(i) + 0.5) * dx;
+                const sph::Real y = -half_height + static_cast<sph::Real>(j) * dy;
+                const sph::Real rx = x - center.x;
+                const sph::Real ry = y - center.y;
+                const sph::Real above = std::exp(
+                    -((rx - 0.05) * (rx - 0.05) +
+                      (ry - 0.08) * (ry - 0.08)) / 0.005);
+                const sph::Real below = std::exp(
+                    -((rx - 0.05) * (rx - 0.05) +
+                      (ry + 0.08) * (ry + 0.08)) / 0.005);
+                grid.v(i, j) += perturbation * (above - below);
+            }
+        }
+    }
+
+    std::vector<sph::Real> cl_history;
+    sph::Real cd_sum = 0;
+    sph::Real cl_sum = 0;
+    sph::Real cl2_sum = 0;
+    sph::Real cm_sum = 0;
+    sph::Real speed_sum = 0;
+    sph::Real vy2_sum = 0;
+    int vy_samples = 0;
+    int samples = 0;
+    for (int step = 0; step < steps; ++step) {
+        grid.step(dt, viscosity, sph::Vec3(gravity_x, 0, 0), center);
+        sph::Real local_u = 0;
+        int fluid_count = 0;
+        for (int j = 0; j < ny; ++j) {
+            for (int i = 0; i < nx; ++i) {
+                if (grid.solid_cell(i, j)) continue;
+                local_u += 0.5 * (grid.u(i, j) + grid.u(i + 1, j));
+                ++fluid_count;
+            }
+        }
+        const sph::Real u_mean =
+            fluid_count > 0 ? local_u / static_cast<sph::Real>(fluid_count) : 0;
+        for (int j = 0; j <= ny; ++j) {
+            for (int i = 0; i < nx; ++i) {
+                vy2_sum += grid.v(i, j) * grid.v(i, j);
+                vy_samples += 1;
+            }
+        }
+        if (step + 1 <= warmup) continue;
+        const sph::Real speed = std::max(u_mean, sph::Real(1e-6));
+        const sph::Real cd = sph::physics::drag_coefficient(
+            grid.force(), rho0, speed, reference_length);
+        const sph::Real cl = sph::physics::lift_coefficient(
+            grid.force(), rho0, speed, reference_length);
+        const sph::Real cm = sph::physics::moment_coefficient(
+            grid.moment(), rho0, speed, reference_length, reference_length);
+        cd_sum += cd;
+        cl_sum += cl;
+        cl2_sum += cl * cl;
+        cm_sum += cm;
+        speed_sum += u_mean;
+        cl_history.push_back(cl);
+        ++samples;
+        if (print_interval > 0 && (step + 1) % print_interval == 0) {
+            std::cerr << "step " << (step + 1)
+                      << " cd=" << (cd_sum / static_cast<sph::Real>(samples))
+                      << " cl=" << (cl_sum / static_cast<sph::Real>(samples))
+                      << " u=" << (speed_sum / static_cast<sph::Real>(samples))
+                      << std::endl;
+        }
+    }
+    const sph::Real cd_mean = samples > 0 ? cd_sum / samples : 0;
+    const sph::Real cl_mean = samples > 0 ? cl_sum / samples : 0;
+    const sph::Real cl_rms = samples > 0 ? std::sqrt(cl2_sum / samples) : 0;
+    const sph::Real cm_mean = samples > 0 ? cm_sum / samples : 0;
+    const sph::Real u_mean = samples > 0 ? speed_sum / samples : 0;
+    const sph::Real vy_rms =
+        vy_samples > 0 ? std::sqrt(vy2_sum / vy_samples) : 0;
+    sph::Real st = 0;
+    if (cl_rms > 1e-6 && cl_history.size() > 8) {
+        const sph::Size n = cl_history.size();
+        int best_k = 0;
+        sph::Real best_power = 0;
+        for (sph::Size k = 1; k < n / 2; ++k) {
+            sph::Real re = 0;
+            sph::Real im = 0;
+            for (sph::Size i = 0; i < n; ++i) {
+                const sph::Real window = 0.5 - 0.5 * std::cos(
+                    6.283185307179586 * static_cast<sph::Real>(i) /
+                    static_cast<sph::Real>(n - 1));
+                const sph::Real value = (cl_history[i] - cl_mean) * window;
+                const sph::Real phase = 6.283185307179586 *
+                    static_cast<sph::Real>(k * i) / static_cast<sph::Real>(n);
+                re += value * std::cos(phase);
+                im -= value * std::sin(phase);
+            }
+            const sph::Real power = re * re + im * im;
+            if (power > best_power) {
+                best_power = power;
+                best_k = static_cast<int>(k);
+            }
+        }
+        if (best_k > 0 && u_mean > 1e-6) {
+            const sph::Real frequency =
+                static_cast<sph::Real>(best_k) /
+                (static_cast<sph::Real>(n) * dt);
+            if (frequency > 0) st = reference_length / (u_mean * frequency);
+        }
+    }
+    auto relative_error = [](sph::Real value, sph::Real reference) {
+        return std::fabs(reference) > 1e-14
+                   ? std::fabs(value - reference) / std::fabs(reference)
+                   : sph::Real(0);
+    };
+    const sph::Real cd_error = relative_error(cd_mean, cd_reference);
+    const sph::Real cl_error = relative_error(cl_mean, cl_reference);
+    const sph::Real st_error = relative_error(st, st_reference);
+    const bool gate_pass =
+        !gate || ((cd_reference == 0 || cd_error <= 0.03) &&
+                  (cl_reference == 0 || cl_error <= 0.03) &&
+                  (st_reference == 0 || st_error <= 0.03));
+    std::cout << "{\"solver\":\"grid\",\"cd_mean\":" << cd_mean
+              << ",\"cl_mean\":" << cl_mean
+              << ",\"cl_rms\":" << cl_rms
+              << ",\"cm_mean\":" << cm_mean
+              << ",\"st\":" << st
+              << ",\"u_mean\":" << u_mean
+              << ",\"re\":" << (u_mean * reference_length /
+                                std::max(viscosity, sph::Real(1e-12)))
+              << ",\"vy_rms\":" << vy_rms
+              << ",\"samples\":" << samples
+              << ",\"cd_error\":" << cd_error
+              << ",\"cl_error\":" << cl_error
+              << ",\"st_error\":" << st_error
+              << ",\"gate_pass\":" << (gate_pass ? "true" : "false")
+              << "}\n";
+    return gate && !gate_pass ? 2 : 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     KokkosGuard kokkos(argc, argv);
+    const char* solver_env = std::getenv("SPH_SOLVER");
+    if (solver_env && std::string(solver_env) == "grid") {
+        return run_grid_benchmark();
+    }
 
     const char* scene_env = std::getenv("SPH_SCENE");
     const std::string scene_name = scene_env ? scene_env : "cylinder";
@@ -379,6 +596,7 @@ int main(int argc, char** argv) {
               << ",\"re\":" << (u_mean * reference_length / std::max(viscosity, sph::Real(1e-12)))
               << ",\"vy_rms\":" << vy_rms
               << ",\"vmax\":" << vmax
+              << ",\"vy_rms\":" << vy_rms
               << ",\"samples\":" << samples
               << ",\"cd_error\":" << cd_error
               << ",\"cl_error\":" << cl_error

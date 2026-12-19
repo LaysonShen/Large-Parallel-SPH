@@ -426,7 +426,7 @@ ctest --test-dir build/gcc9 --output-on-failure
 
 ### 绕流基准工具
 
-构建 `sph-flow-benchmark` 后，可用环境变量扫描圆柱或 NACA0012 绕流参数，并输出 `Cd/Cl/Cm/St/Re` JSON。`SPH_SCENE` 默认为 `cylinder`。
+构建 `sph-flow-benchmark` 后，可用环境变量扫描圆柱或 NACA0012 绕流参数，并输出 `Cd/Cl/Cm/St/Re` JSON。`SPH_SCENE` 默认为 `cylinder`；设置 `SPH_SOLVER=grid` 可改用二维 MAC 网格求解器。
 
 ```powershell
 # 圆柱
@@ -445,7 +445,7 @@ $env:SPH_WARMUP="100"
 .\build\p0\Release\sph-flow-benchmark.exe
 ```
 
-可调参数：`SPH_SCENE`、`SPH_SPACING`、`SPH_GRID`、`SPH_DT`、`SPH_STEPS`、`SPH_WARMUP`、`SPH_XSPH`、`SPH_ALPHA`、`SPH_VISCOSITY`、`SPH_GRAVITY`、`SPH_PERTURB`、`SPH_HALF_HEIGHT`、`SPH_DOMAIN_MAX_X`、`SPH_CHORD`、`SPH_ANGLE`、`SPH_PRINT_INTERVAL`；设置 `SPH_CSV=1` 会把 `Cl` 时间序列写到标准错误。输出还包含基于 FFT 的 `st_fft` 以及网格表面压力积分 `cd_grid/cl_grid/cm_grid` 诊断量。设置 `SPH_GATE=1` 后，`SPH_CD_REF`、`SPH_CL_REF`、`SPH_ST_REF` 的任一相对误差超过 3% 时程序返回退出码 `2`。
+可调参数：`SPH_SCENE`、`SPH_SPACING`、`SPH_GRID`、`SPH_DT`、`SPH_STEPS`、`SPH_WARMUP`、`SPH_XSPH`、`SPH_ALPHA`、`SPH_VISCOSITY`、`SPH_GRAVITY`、`SPH_PERTURB`、`SPH_HALF_HEIGHT`、`SPH_DOMAIN_MAX_X`、`SPH_CHORD`、`SPH_ANGLE`、`SPH_PRINT_INTERVAL`、`SPH_SOLVER`；设置 `SPH_CSV=1` 会把 `Cl` 时间序列写到标准错误。输出还包含基于 FFT 的 `st_fft` 以及网格表面压力积分 `cd_grid/cl_grid/cm_grid` 诊断量。设置 `SPH_GATE=1` 后，`SPH_CD_REF`、`SPH_CL_REF`、`SPH_ST_REF` 的任一相对误差超过 3% 时程序返回退出码 `2`。
 
 ## 工具链
 

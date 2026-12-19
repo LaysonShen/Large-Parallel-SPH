@@ -182,7 +182,7 @@ public:
         apply_velocity_boundaries();
         project(dt, options);
         apply_velocity_boundaries();
-        compute_force(force_center);
+        compute_force(force_center, kinematic_viscosity);
     }
 
     Real divergence(int i, int j) const {
@@ -477,7 +477,7 @@ private:
         }
     }
 
-    void compute_force(const Vec3& center) {
+    void compute_force(const Vec3& center, Real kinematic_viscosity) {
         force_ = Vec3();
         moment_ = Vec3();
         for (int j = 0; j < ny_; ++j) {
@@ -490,7 +490,13 @@ private:
                                 y0_ + (static_cast<Real>(j) + Real(0.5)) * dy_,
                                 Real(0));
                 const Real sign = left ? Real(-1) : Real(1);
-                const Vec3 f(sign * p(fluid_i, j) * dy_, Real(0), Real(0));
+                Vec3 f(sign * p(fluid_i, j) * dy_, Real(0), Real(0));
+                if (kinematic_viscosity > Real(0)) {
+                    const Real tangential =
+                        Real(0.5) * (v(fluid_i, j) + v(fluid_i, j + 1));
+                    f.y += kinematic_viscosity * tangential /
+                           (Real(0.5) * dx_) * dy_;
+                }
                 force_ += f;
                 moment_ += cross(face - center, f);
             }
@@ -504,7 +510,13 @@ private:
                 const Vec3 face(x0_ + (static_cast<Real>(i) + Real(0.5)) * dx_,
                                 y0_ + static_cast<Real>(j) * dy_, Real(0));
                 const Real sign = lower ? Real(-1) : Real(1);
-                const Vec3 f(Real(0), sign * p(i, fluid_j) * dx_, Real(0));
+                Vec3 f(Real(0), sign * p(i, fluid_j) * dx_, Real(0));
+                if (kinematic_viscosity > Real(0)) {
+                    const Real tangential =
+                        Real(0.5) * (u(i, fluid_j) + u(i + 1, fluid_j));
+                    f.x += kinematic_viscosity * tangential /
+                           (Real(0.5) * dy_) * dx_;
+                }
                 force_ += f;
                 moment_ += cross(face - center, f);
             }
