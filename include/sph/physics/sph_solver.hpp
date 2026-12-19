@@ -92,6 +92,10 @@ public:
         int dg_cells_y;
         Vec3 dg_velocity;
         bool implicit_pressure;
+        bool incompressible_projection;
+        Real projection_relaxation;
+        Real xsph_strength;
+        Real particle_shifting;
         linalg::SolverKind implicit_pressure_solver;
         linalg::PreconditionerKind implicit_pressure_preconditioner;
         linalg::SolverOptions implicit_pressure_options;
@@ -125,6 +129,9 @@ public:
               dg_density_filter(false),
               dg_filter_strength(Real(0.5)), dg_cells_x(8), dg_cells_y(8),
               dg_velocity(), implicit_pressure(false),
+              incompressible_projection(false),
+              projection_relaxation(Real(1)), xsph_strength(Real(0)),
+              particle_shifting(Real(0)),
               implicit_pressure_solver(linalg::SolverKind::BiCGSTAB),
               implicit_pressure_preconditioner(
                   linalg::PreconditionerKind::IluZero),
@@ -162,11 +169,42 @@ public:
 
     void step(Real dt) {
         elapsed_time_ += dt;
-        if (params_.time_integrator == time::TimeIntegrator::VelocityVerlet) {
+        if (params_.incompressible_projection) {
+            step_incompressible(dt);
+        } else if (params_.time_integrator == time::TimeIntegrator::VelocityVerlet) {
             step_velocity_verlet(dt);
         } else {
             step_symplectic_euler(dt);
         }
+    }
+
+    // Low-speed incompressible split: advect with non-pressure forces, then
+    // project the predicted velocity onto the divergence-free space and use
+    // the same correction to keep particle positions consistent.
+    void step_incompressible(Real dt) {
+        rebuild_cells();
+        compute_density_summation();
+        density_initialized_ = true;
+        compute_acceleration(false);
+        integrate(dt);
+        rebuild_cells();
+        const PressureProjectionResult projection =
+            incompressible_pressure_projection(
+                particles_, cells_, domain_, params_.h, params_.dimension,
+                params_.rho0, dt, boundary_conditions_, true,
+                params_.implicit_pressure_solver,
+                params_.implicit_pressure_preconditioner,
+                params_.implicit_pressure_options,
+                params_.projection_relaxation);
+        if (!projection.converged) {
+            throw std::runtime_error(
+                "incompressible pressure projection did not converge");
+        }
+        apply_xsph(params_.xsph_strength);
+        apply_particle_shifting(params_.particle_shifting);
+        if (params_.turbulence_transport) update_turbulence(dt);
+        apply_outlet_sponge(dt);
+        enforce_domain();
     }
 
     // Optional main-loop coupling: deposit the particle density on a DG grid,
@@ -488,7 +526,7 @@ private:
         });
     }
 
-    void compute_acceleration() {
+    void compute_acceleration(bool include_pressure = true) {
         const Size n = particles_.local_count;
         if (n == 0) return;
 
@@ -520,6 +558,7 @@ private:
         const math::ViscosityScheme viscosity_scheme = params_.viscosity_scheme;
         const bool mls_correction = params_.mls_correction;
         const bool ghost_fluid = params_.ghost_fluid_boundary;
+        const bool pressure_enabled = include_pressure;
         const boundary::BoundaryConditions boundaries =
             boundary_conditions_;
         const turbulence::SmagorinskyModel les_model = params_.les_model;
@@ -713,20 +752,22 @@ private:
                     viscosity = -alpha_eff * c0 * mu / (Real(0.5) * (rhoi + rhoj));
                 }
 
-                Real pressure_term;
-                if (pressure_scheme ==
-                    math::PressureGradientScheme::Symmetric) {
-                    pressure_term =
-                        pi_p / (rhoi * rhoi) + pj / (rhoj * rhoj);
-                } else if (pressure_scheme ==
-                           math::PressureGradientScheme::Monaghan) {
-                    pressure_term = (pi_p + pj) / (rhoi * rhoj);
-                } else {
-                    const Real vdot = dot(vij, r) / (rn + Real(1e-30));
-                    Real p_star = Real(0.5) * (pi_p + pj) +
-                                  Real(0.25) * (rhoi + rhoj) * c0 * vdot;
-                    if (p_star < Real(0)) p_star = Real(0);
-                    pressure_term = Real(2) * p_star / (rhoi * rhoj);
+                Real pressure_term = Real(0);
+                if (pressure_enabled) {
+                    if (pressure_scheme ==
+                        math::PressureGradientScheme::Symmetric) {
+                        pressure_term =
+                            pi_p / (rhoi * rhoi) + pj / (rhoj * rhoj);
+                    } else if (pressure_scheme ==
+                               math::PressureGradientScheme::Monaghan) {
+                        pressure_term = (pi_p + pj) / (rhoi * rhoj);
+                    } else {
+                        const Real vdot = dot(vij, r) / (rn + Real(1e-30));
+                        Real p_star = Real(0.5) * (pi_p + pj) +
+                                      Real(0.25) * (rhoi + rhoj) * c0 * vdot;
+                        if (p_star < Real(0)) p_star = Real(0);
+                        pressure_term = Real(2) * p_star / (rhoi * rhoj);
+                    }
                 }
                 const Real term = pressure_term + viscosity;
                 a -= grad * (mass(jj) * term);
@@ -812,21 +853,25 @@ private:
                                         (Real(0.5) * (rhoi + rhoj));
                         }
 
-                        Real pressure_term;
-                        if (pressure_scheme ==
-                            math::PressureGradientScheme::Symmetric) {
-                            pressure_term =
-                                pi_p / (rhoi * rhoi) + pj / (rhoj * rhoj);
-                        } else if (pressure_scheme ==
-                                   math::PressureGradientScheme::Monaghan) {
-                            pressure_term = (pi_p + pj) / (rhoi * rhoj);
-                        } else {
-                            const Real vdot = dot(vij, r) / (rn + Real(1e-30));
-                            Real p_star = Real(0.5) * (pi_p + pj) +
-                                          Real(0.25) * (rhoi + rhoj) * c0 *
-                                              vdot;
-                            if (p_star < Real(0)) p_star = Real(0);
-                            pressure_term = Real(2) * p_star / (rhoi * rhoj);
+                        Real pressure_term = Real(0);
+                        if (pressure_enabled) {
+                            if (pressure_scheme ==
+                                math::PressureGradientScheme::Symmetric) {
+                                pressure_term =
+                                    pi_p / (rhoi * rhoi) + pj / (rhoj * rhoj);
+                            } else if (pressure_scheme ==
+                                       math::PressureGradientScheme::Monaghan) {
+                                pressure_term = (pi_p + pj) / (rhoi * rhoj);
+                            } else {
+                                const Real vdot =
+                                    dot(vij, r) / (rn + Real(1e-30));
+                                Real p_star = Real(0.5) * (pi_p + pj) +
+                                              Real(0.25) * (rhoi + rhoj) * c0 *
+                                                  vdot;
+                                if (p_star < Real(0)) p_star = Real(0);
+                                pressure_term =
+                                    Real(2) * p_star / (rhoi * rhoj);
+                            }
                         }
                         a -= grad * (ghost.mass * (pressure_term + viscosity));
 
@@ -943,6 +988,101 @@ private:
         });
     }
 
+    // XSPH velocity smoothing: damp sub-resolution velocity noise without
+    // changing the projected mean flow.
+    void apply_xsph(Real strength) {
+        if (!(strength > Real(0))) return;
+        const Size n = particles_.local_count;
+        if (n == 0) return;
+        if (velocity_delta_.size() != particles_.count) {
+            Backend::resize(velocity_delta_, particles_.count);
+        }
+        const Vec3View pos = particles_.position;
+        const Vec3View vel = particles_.velocity;
+        const RealView mass = particles_.mass;
+        const RealView density = particles_.density;
+        const IndexView material = particles_.material;
+        const Vec3View delta = velocity_delta_;
+        const neighbor::CellList<Backend> cells = cells_;
+        const Domain domain = domain_;
+        const Real h = params_.h;
+        const Real rho_floor = params_.rho0 * Real(1e-6);
+        const int dimension = params_.dimension;
+
+        Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
+            if (material(i) == material_boundary) {
+                delta(i) = Vec3();
+                return;
+            }
+            const math::CubicSpline kernel(h, dimension);
+            const Vec3 pi = pos(i);
+            const Vec3 vi = vel(i);
+            Vec3 value;
+            cells.for_neighbors(i, pi, [&](Index j) {
+                const Size jj = Size(j);
+                if (jj == i || jj >= n) return;
+                const Vec3 r = domain.minimum_image(pi - pos(jj));
+                const Real rn = norm(r);
+                if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
+                const Real rhoj = density(jj) > rho_floor ? density(jj) : rho_floor;
+                value += (vel(jj) - vi) * ((mass(jj) / rhoj) * kernel.value(rn));
+            });
+            delta(i) = value;
+        });
+        Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
+            if (material(i) == material_boundary) return;
+            vel(i) += strength * delta(i);
+        });
+    }
+    // Shift particles down the SPH concentration gradient.  This regularizes
+    // particle clustering in long incompressible runs while leaving boundary
+    // particles fixed.
+    void apply_particle_shifting(Real strength) {
+        if (!(strength > Real(0))) return;
+        const Size n = particles_.local_count;
+        if (n == 0) return;
+        if (position_delta_.size() != particles_.count) {
+            Backend::resize(position_delta_, particles_.count);
+        }
+        const Vec3View pos = particles_.position;
+        const RealView mass = particles_.mass;
+        const RealView density = particles_.density;
+        const IndexView material = particles_.material;
+        const Vec3View delta = position_delta_;
+        const neighbor::CellList<Backend> cells = cells_;
+        const Domain domain = domain_;
+        const Real h = params_.h;
+        const Real rho_floor = params_.rho0 * Real(1e-6);
+        const int dimension = params_.dimension;
+
+        Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
+            if (material(i) == material_boundary) {
+                delta(i) = Vec3();
+                return;
+            }
+            const math::CubicSpline kernel(h, dimension);
+            const Vec3 pi = pos(i);
+            Vec3 gradient;
+            cells.for_neighbors(i, pi, [&](Index j) {
+                const Size jj = Size(j);
+                if (jj == i || jj >= n) return;
+                const Vec3 r = domain.minimum_image(pi - pos(jj));
+                const Real rn = norm(r);
+                if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
+                const Real rhoj = density(jj) > rho_floor ? density(jj) : rho_floor;
+                gradient += kernel.gradient(r) * (mass(jj) / rhoj);
+            });
+            Vec3 shift = gradient * (-strength * h * h);
+            const Real limit = Real(0.1) * h;
+            const Real length = norm(shift);
+            if (length > limit) shift *= limit / length;
+            delta(i) = shift;
+        });
+        Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
+            if (material(i) == material_boundary) return;
+            pos(i) += delta(i);
+        });
+    }
     void update_turbulence(Real dt) {
         const Size n = particles_.local_count;
         if (n == 0) return;
@@ -1113,6 +1253,8 @@ private:
     ParticleSet<Backend> particles_;
     neighbor::CellList<Backend> cells_;
     RealView strain_magnitude_;
+    Vec3View velocity_delta_;
+    Vec3View position_delta_;
     Real elapsed_time_ = Real(0);
 };
 

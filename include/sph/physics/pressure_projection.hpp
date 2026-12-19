@@ -9,6 +9,7 @@
 #include "sph/core/domain.hpp"
 #include "sph/core/types.hpp"
 #include "sph/core/vec3.hpp"
+#include "sph/boundary/boundary_conditions.hpp"
 #include "sph/data/particle_set.hpp"
 #include "sph/linalg/iterative_solver.hpp"
 #include "sph/linalg/sparse_matrix.hpp"
@@ -23,10 +24,16 @@ struct PressureProjectionResult {
     Real residual_norm;
     bool converged;
     Real max_density_error;
+    Real max_divergence_before;
+    Real max_divergence_after;
+    Real pressure_min;
+    Real pressure_max;
 
     PressureProjectionResult()
         : iterations(0), residual_norm(Real(0)), converged(false),
-          max_density_error(Real(0)) {}
+          max_density_error(Real(0)), max_divergence_before(Real(0)),
+          max_divergence_after(Real(0)), pressure_min(Real(0)),
+          pressure_max(Real(0)) {}
 };
 
 // Density-invariance pressure projection.  The SPH pressure Laplacian is
@@ -41,10 +48,13 @@ PressureProjectionResult implicit_pressure_projection(
         linalg::SolverKind solver_kind = linalg::SolverKind::BiCGSTAB,
         linalg::PreconditionerKind preconditioner =
             linalg::PreconditionerKind::IluZero,
-        const linalg::SolverOptions& options = linalg::SolverOptions()) {
+        const linalg::SolverOptions& options = linalg::SolverOptions(),
+        Real relaxation = Real(1)) {
     PressureProjectionResult result;
     const Size n = particles.local_count;
     if (n == 0 || !(dt > Real(0)) || !(rho0 > Real(0))) return result;
+    if (!(relaxation > Real(0))) relaxation = Real(1);
+    if (relaxation > Real(1)) relaxation = Real(1);
 
     neighbor::HostCellList host_cells(cells);
     typename ParticleSet<Backend>::Vec3View position_view = particles.position;
@@ -169,5 +179,340 @@ PressureProjectionResult implicit_pressure_projection(
     }    return result;
 }
 
+namespace detail {
+
+// 0: homogeneous Neumann (walls, inlets), 1: homogeneous Dirichlet
+// (outlet/far-field/open faces).  Obstacle boundary particles are walls.
+inline int pressure_boundary_mode(
+        const Vec3& p, const Domain& domain, int dimension,
+        const boundary::BoundaryConditions& boundaries, Real tolerance) {
+    bool on_face = false;
+    bool dirichlet = false;
+    for (int axis = 0; axis < dimension; ++axis) {
+        if (!domain.axis_active(axis) || domain.is_periodic(axis)) continue;
+        const Real coordinate = boundary::component(p, axis);
+        for (int side = 0; side < 2; ++side) {
+            const bool upper = side == 1;
+            const Real wall = boundary::component(
+                upper ? domain.upper : domain.lower, axis);
+            if (std::fabs(coordinate - wall) > tolerance) continue;
+            on_face = true;
+            const boundary::BoundaryKind kind =
+                boundaries.face(axis, upper).kind;
+            if (kind == boundary::BoundaryKind::Outlet ||
+                kind == boundary::BoundaryKind::FarField ||
+                kind == boundary::BoundaryKind::Open) {
+                dirichlet = true;
+            }
+        }
+    }
+    (void)on_face;
+    return dirichlet ? 1 : 0;
+}
+
+} // namespace detail
+
+// Divergence-based incompressible SPH projection:
+//   M p = -(rho0/dt) div(v*),  M = -Laplacian_SPH,
+//   v = v* - (dt/rho0) grad_SPH(p).
+// Wall and inlet faces use homogeneous Neumann pressure; outlet, far-field
+// and open faces use homogeneous Dirichlet pressure.  When requested, the
+// particle positions are advanced with the same velocity correction so the
+// advected configuration remains consistent with the projected velocity.
+template <class Backend>
+PressureProjectionResult incompressible_pressure_projection(
+        ParticleSet<Backend>& particles, const neighbor::CellList<Backend>& cells,
+        const Domain& domain, Real h, int dimension, Real rho0, Real dt,
+        const boundary::BoundaryConditions& boundaries,
+        bool correct_positions = false,
+        linalg::SolverKind solver_kind = linalg::SolverKind::BiCGSTAB,
+        linalg::PreconditionerKind preconditioner =
+            linalg::PreconditionerKind::IluZero,
+        const linalg::SolverOptions& options = linalg::SolverOptions(),
+        Real relaxation = Real(1)) {
+    PressureProjectionResult result;
+    const Size n = particles.local_count;
+    if (n == 0 || !(dt > Real(0)) || !(rho0 > Real(0))) return result;
+    if (!(relaxation > Real(0))) relaxation = Real(1);
+    if (relaxation > Real(1)) relaxation = Real(1);
+
+    neighbor::HostCellList host_cells(cells);
+    typename ParticleSet<Backend>::Vec3View position_view = particles.position;
+    typename ParticleSet<Backend>::Vec3View velocity_view = particles.velocity;
+    typename ParticleSet<Backend>::RealView mass_view = particles.mass;
+    typename ParticleSet<Backend>::RealView pressure_view = particles.pressure;
+    typename ParticleSet<Backend>::IndexView material_view = particles.material;
+    backend::HostBuffer<Backend, Vec3> position(position_view, correct_positions);
+    backend::HostBuffer<Backend, Vec3> velocity(velocity_view, true);
+    backend::HostBuffer<Backend, Real> mass(mass_view, false);
+    backend::HostBuffer<Backend, Real> pressure(pressure_view, true);
+    backend::HostBuffer<Backend, Index> material(material_view, false);
+
+    const math::CubicSpline kernel(h, dimension);
+    const Real support = kernel.support_radius();
+    const Real epsilon = Real(0.01) * h * h;
+    const Real wall_tolerance = Real(1e-6) * h;
+
+    std::vector<Real> volume(n, Real(0));
+    std::vector<int> boundary_mode(n, 0);
+    for (Size i = 0; i < n; ++i) {
+        volume[i] = mass[i] / rho0;
+        if (material[i] == material_boundary) {
+            boundary_mode[i] = detail::pressure_boundary_mode(
+                position[i], domain, dimension, boundaries, wall_tolerance);
+        }
+    }
+
+    auto divergence = [&](Size i) {
+        Real value = Real(0);
+        const Vec3 pi = position[i];
+        const Vec3 vi = velocity[i];
+        host_cells.for_neighbors(i, pi, [&](Index jindex) {
+            const Size j = static_cast<Size>(jindex);
+            if (j == i || j >= n) return;
+            const Vec3 r = domain.minimum_image(pi - position[j]);
+            const Real rn = norm(r);
+            if (rn <= Real(1e-12) || rn >= support) return;
+            const Vec3 grad = kernel.gradient(r);
+            value += volume[j] * dot(velocity[j] - vi, grad);
+        });
+        for (int axis = 0; axis < dimension; ++axis) {
+            if (!domain.axis_active(axis) || domain.is_periodic(axis)) continue;
+            for (int side = 0; side < 2; ++side) {
+                const bool upper = side == 1;
+                const Real wall = boundary::component(
+                    upper ? domain.upper : domain.lower, axis);
+                const Real inward = upper ? Real(-1) : Real(1);
+                const Real distance =
+                    (boundary::component(pi, axis) - wall) * inward;
+                if (distance <= Real(1e-12) || distance >= support) continue;
+                const boundary::FaceBoundary face = boundaries.face(axis, upper);
+                if (face.kind != boundary::BoundaryKind::Inlet &&
+                    face.kind != boundary::BoundaryKind::Outlet &&
+                    face.kind != boundary::BoundaryKind::FarField &&
+                    face.kind != boundary::BoundaryKind::Open) {
+                    continue;
+                }
+                const Vec3 r = Vec3(
+                    axis == 0 ? (upper ? -Real(2) * distance : Real(2) * distance)
+                              : Real(0),
+                    axis == 1 ? (upper ? -Real(2) * distance : Real(2) * distance)
+                              : Real(0),
+                    axis == 2 ? (upper ? -Real(2) * distance : Real(2) * distance)
+                              : Real(0));
+                const Vec3 grad = kernel.gradient(r);
+                const Vec3 ghost_velocity =
+                    (face.kind == boundary::BoundaryKind::Outlet ||
+                     face.kind == boundary::BoundaryKind::Open)
+                        ? vi
+                        : face.velocity;
+                value += volume[i] * dot(ghost_velocity - vi, grad);
+            }
+        }
+        return value;
+    };
+
+    linalg::SparseMatrixBuilder builder(static_cast<Index>(n),
+                                       static_cast<Index>(n));
+    std::vector<Real> rhs(n, Real(0));
+    std::vector<bool> active(n, false);
+    bool has_fluid_dirichlet = false;
+
+    for (Size i = 0; i < n; ++i) {
+        if (material[i] == material_boundary) {
+            builder.add(static_cast<Index>(i), static_cast<Index>(i), Real(1));
+            continue;
+        }
+        const Real div = divergence(i);
+        const Real magnitude = std::fabs(div);
+        if (magnitude > result.max_divergence_before) {
+            result.max_divergence_before = magnitude;
+        }
+
+        const Vec3 pi = position[i];
+        Real diagonal = Real(0);
+        host_cells.for_neighbors(i, pi, [&](Index jindex) {
+            const Size j = static_cast<Size>(jindex);
+            if (j == i || j >= n) return;
+            const Vec3 r = domain.minimum_image(pi - position[j]);
+            const Real rn = norm(r);
+            if (rn <= Real(1e-12) || rn >= support) return;
+            const Vec3 grad = kernel.gradient(r);
+            const Real coefficient =
+                Real(2) * volume[j] * dot(r, grad) / (dot(r, r) + epsilon);
+            if (material[j] == material_boundary) {
+                if (boundary_mode[j] != 0) diagonal -= coefficient;
+            } else {
+                builder.add(static_cast<Index>(i), static_cast<Index>(j),
+                            coefficient);
+                diagonal -= coefficient;
+            }
+        });
+        for (int axis = 0; axis < dimension; ++axis) {
+            if (!domain.axis_active(axis) || domain.is_periodic(axis)) continue;
+            for (int side = 0; side < 2; ++side) {
+                const bool upper = side == 1;
+                const Real wall = boundary::component(
+                    upper ? domain.upper : domain.lower, axis);
+                const Real inward = upper ? Real(-1) : Real(1);
+                const Real distance =
+                    (boundary::component(pi, axis) - wall) * inward;
+                if (distance <= Real(1e-12) || distance >= support) continue;
+                const boundary::FaceBoundary face = boundaries.face(axis, upper);
+                if (face.kind != boundary::BoundaryKind::Outlet &&
+                    face.kind != boundary::BoundaryKind::FarField &&
+                    face.kind != boundary::BoundaryKind::Open) {
+                    continue;
+                }
+                const Vec3 r = Vec3(
+                    axis == 0 ? (upper ? -Real(2) * distance : Real(2) * distance)
+                              : Real(0),
+                    axis == 1 ? (upper ? -Real(2) * distance : Real(2) * distance)
+                              : Real(0),
+                    axis == 2 ? (upper ? -Real(2) * distance : Real(2) * distance)
+                              : Real(0));
+                const Vec3 grad = kernel.gradient(r);
+                const Real coefficient =
+                    Real(2) * volume[i] * dot(r, grad) /
+                    (dot(r, r) + epsilon);
+                diagonal -= coefficient;
+                has_fluid_dirichlet = true;
+            }
+        }
+        if (!(diagonal > Real(0))) {
+            builder.add(static_cast<Index>(i), static_cast<Index>(i), Real(1));
+            continue;
+        }
+        builder.add(static_cast<Index>(i), static_cast<Index>(i),
+                    diagonal + Real(1e-10) * diagonal);
+        rhs[i] = -(rho0 / dt) * div;
+        active[i] = true;
+    }
+
+    for (Size i = 0; i < n; ++i) {
+        if (!active[i]) continue;
+        const Vec3 pi = position[i];
+        host_cells.for_neighbors(i, pi, [&](Index jindex) {
+            const Size j = static_cast<Size>(jindex);
+            if (j >= n || material[j] != material_boundary) return;
+            if (boundary_mode[j] != 0) has_fluid_dirichlet = true;
+        });
+    }
+
+    Size active_count = 0;
+    Real rhs_mean = Real(0);
+    for (Size i = 0; i < n; ++i) {
+        if (!active[i]) continue;
+        ++active_count;
+        rhs_mean += rhs[i];
+    }
+    if (!has_fluid_dirichlet && active_count > 0) {
+        rhs_mean /= static_cast<Real>(active_count);
+        for (Size i = 0; i < n; ++i) {
+            if (active[i]) rhs[i] -= rhs_mean;
+        }
+    }
+
+    const Eigen::SparseMatrix<Real> matrix = builder.compressed();
+    std::vector<Real> solved_pressure;
+    const linalg::SolverResult solved = linalg::solve_sparse(
+        matrix, rhs, solved_pressure, solver_kind, preconditioner, options);
+    result.iterations = solved.iterations;
+    result.residual_norm = solved.residual_norm;
+    result.converged = solved.converged;
+
+    if (!has_fluid_dirichlet && active_count > 0) {
+        Real pressure_mean = Real(0);
+        for (Size i = 0; i < n; ++i) {
+            if (active[i]) pressure_mean += solved_pressure[i];
+        }
+        pressure_mean /= static_cast<Real>(active_count);
+        for (Size i = 0; i < n; ++i) {
+            if (active[i]) solved_pressure[i] -= pressure_mean;
+        }
+    }
+
+    result.pressure_min = Real(0);
+    result.pressure_max = Real(0);
+    bool first_pressure = true;
+    for (Size i = 0; i < n; ++i) {
+        if (material[i] == material_boundary) {
+            pressure[i] = Real(0);
+            continue;
+        }
+        const Vec3 pi = position[i];
+        Vec3 pressure_gradient;
+        host_cells.for_neighbors(i, pi, [&](Index jindex) {
+            const Size j = static_cast<Size>(jindex);
+            if (j == i || j >= n) return;
+            const Vec3 r = domain.minimum_image(pi - position[j]);
+            const Real rn = norm(r);
+            if (rn <= Real(1e-12) || rn >= support) return;
+            const Vec3 grad = kernel.gradient(r);
+            Real pj = solved_pressure[j];
+            if (material[j] == material_boundary) {
+                pj = boundary_mode[j] != 0 ? Real(0) : solved_pressure[i];
+            }
+            pressure_gradient += volume[j] * (pj - solved_pressure[i]) * grad;
+        });
+        for (int axis = 0; axis < dimension; ++axis) {
+            if (!domain.axis_active(axis) || domain.is_periodic(axis)) continue;
+            for (int side = 0; side < 2; ++side) {
+                const bool upper = side == 1;
+                const Real wall = boundary::component(
+                    upper ? domain.upper : domain.lower, axis);
+                const Real inward = upper ? Real(-1) : Real(1);
+                const Real distance =
+                    (boundary::component(pi, axis) - wall) * inward;
+                if (distance <= Real(1e-12) || distance >= support) continue;
+                const boundary::FaceBoundary face = boundaries.face(axis, upper);
+                if (face.kind != boundary::BoundaryKind::Outlet &&
+                    face.kind != boundary::BoundaryKind::FarField &&
+                    face.kind != boundary::BoundaryKind::Open) {
+                    continue;
+                }
+                const Vec3 r = Vec3(
+                    axis == 0 ? (upper ? -Real(2) * distance : Real(2) * distance)
+                              : Real(0),
+                    axis == 1 ? (upper ? -Real(2) * distance : Real(2) * distance)
+                              : Real(0),
+                    axis == 2 ? (upper ? -Real(2) * distance : Real(2) * distance)
+                              : Real(0));
+                const Vec3 grad = kernel.gradient(r);
+                pressure_gradient +=
+                    volume[i] * (Real(0) - solved_pressure[i]) * grad;
+            }
+        }
+        const Vec3 old_velocity = velocity[i];
+        const Vec3 new_velocity =
+            old_velocity - pressure_gradient * (relaxation * dt / rho0);
+        if (correct_positions) {
+            position[i] += (new_velocity - old_velocity) * dt;
+        }
+        velocity[i] = new_velocity;
+        pressure[i] = solved_pressure[i];
+        if (first_pressure) {
+            result.pressure_min = solved_pressure[i];
+            result.pressure_max = solved_pressure[i];
+            first_pressure = false;
+        } else {
+            if (solved_pressure[i] < result.pressure_min) {
+                result.pressure_min = solved_pressure[i];
+            }
+            if (solved_pressure[i] > result.pressure_max) {
+                result.pressure_max = solved_pressure[i];
+            }
+        }
+    }
+
+    for (Size i = 0; i < n; ++i) {
+        if (material[i] == material_boundary) continue;
+        const Real magnitude = std::fabs(divergence(i));
+        if (magnitude > result.max_divergence_after) {
+            result.max_divergence_after = magnitude;
+        }
+    }
+    return result;
+}
 } // namespace physics
 } // namespace sph

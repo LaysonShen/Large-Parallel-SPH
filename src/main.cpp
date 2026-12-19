@@ -84,6 +84,14 @@ int run(const std::string& path) {
         cfg.integer("implicit_viscosity_max_iterations", 1000);
     scene.params.implicit_pressure =
         cfg.boolean("implicit_pressure", false);
+    scene.params.incompressible_projection =
+        cfg.boolean("incompressible_projection", false);
+    scene.params.projection_relaxation =
+        cfg.real("projection_relaxation", sph::Real(1));
+    scene.params.xsph_strength =
+        cfg.real("xsph_strength", sph::Real(0));
+    scene.params.particle_shifting =
+        cfg.real("particle_shifting", sph::Real(0));
     scene.params.implicit_pressure_options.relative_tolerance =
         cfg.real("implicit_pressure_tolerance", sph::Real(1e-8));
     scene.params.implicit_pressure_options.max_iterations =

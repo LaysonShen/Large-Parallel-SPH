@@ -298,6 +298,119 @@ void test_pressure_projection() {
     check(finite(particles.velocity[0]) && finite(particles.velocity[1]),
           "pressure projection keeps velocities finite");
 }
+void test_incompressible_projection() {
+    const Real length = Real(0.8);
+    const Real spacing = Real(0.05);
+    const Real h = Real(0.1);
+    const int side = 16;
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(length, length, 0),
+                             sph::Vec3i(1, 1, 0));
+    sph::ParticleSet<B> particles;
+    particles.resize(static_cast<sph::Size>(side * side));
+    const Real pi = Real(3.14159265358979323846);
+    for (int j = 0; j < side; ++j) {
+        for (int i = 0; i < side; ++i) {
+            const sph::Size index = static_cast<sph::Size>(j * side + i);
+            const Real x = (static_cast<Real>(i) + Real(0.5)) * spacing;
+            const Real y = (static_cast<Real>(j) + Real(0.5)) * spacing;
+            particles.position[index] = Vec3(x, y, 0);
+            particles.velocity[index] =
+                Vec3(std::sin(Real(2) * pi * x / length), Real(0), Real(0));
+            particles.mass[index] = spacing * spacing;
+            particles.density[index] = Real(1);
+            particles.pressure[index] = Real(0);
+            particles.material[index] = sph::material_fluid;
+        }
+    }
+    sph::neighbor::CellList<B> cells;
+    cells.build(particles.position, particles.size(), domain, Real(2) * h);
+    const sph::physics::PressureProjectionResult result =
+        sph::physics::incompressible_pressure_projection(
+            particles, cells, domain, h, 2, Real(1), Real(1e-3),
+            sph::boundary::BoundaryConditions(), false,
+            sph::linalg::SolverKind::ConjugateGradient,
+            sph::linalg::PreconditionerKind::Jacobi);
+    check(result.converged, "incompressible projection solve converged");
+    check(result.max_divergence_before > Real(1e-8),
+          "incompressible projection sees a divergent field");
+    check(result.max_divergence_after <
+              Real(0.5) * result.max_divergence_before,
+          "incompressible projection reduces the maximum divergence");
+
+    Real mean_x = Real(0);
+    Real energy = Real(0);
+    for (sph::Size i = 0; i < particles.size(); ++i) {
+        mean_x += particles.velocity[i].x;
+        energy += dot(particles.velocity[i], particles.velocity[i]);
+    }
+    mean_x /= static_cast<Real>(particles.size());
+    check(std::fabs(mean_x) < Real(1e-10),
+          "incompressible projection preserves the zero mean velocity");
+    check(energy < Real(0.5) * static_cast<Real>(particles.size()),
+          "incompressible projection removes divergent kinetic energy");
+}
+void test_incompressible_solver_step() {
+    const Real length = Real(0.8);
+    const Real spacing = Real(0.1);
+    const Real h = Real(0.16);
+    const int side = 8;
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(length, length, 0),
+                             sph::Vec3i(1, 1, 0));
+    sph::ParticleSet<B> particles;
+    particles.resize(static_cast<sph::Size>(side * side));
+    const Real pi = Real(3.14159265358979323846);
+    for (int j = 0; j < side; ++j) {
+        for (int i = 0; i < side; ++i) {
+            const sph::Size index = static_cast<sph::Size>(j * side + i);
+            const Real x = (static_cast<Real>(i) + Real(0.5)) * spacing;
+            const Real y = (static_cast<Real>(j) + Real(0.5)) * spacing;
+            particles.position[index] = Vec3(x, y, 0);
+            particles.velocity[index] =
+                Vec3(std::sin(Real(2) * pi * x / length), Real(0), Real(0));
+            particles.mass[index] = spacing * spacing;
+            particles.density[index] = Real(1);
+            particles.pressure[index] = Real(0);
+            particles.material[index] = sph::material_fluid;
+        }
+    }
+
+    sph::physics::SphSolver<B>::Params params;
+    params.dimension = 2;
+    params.h = h;
+    params.rho0 = Real(1);
+    params.c0 = Real(10);
+    params.alpha = Real(0);
+    params.gravity = Vec3();
+    params.incompressible_projection = true;
+    params.projection_relaxation = Real(1);
+    params.xsph_strength = Real(0.1);
+    params.particle_shifting = Real(0.01);
+    params.implicit_pressure_preconditioner =
+        sph::linalg::PreconditionerKind::Jacobi;
+    params.implicit_pressure_options.relative_tolerance = Real(1e-8);
+    sph::physics::SphSolver<B> solver(domain, params);
+    solver.particles() = particles;
+
+    Real initial_energy = Real(0);
+    for (sph::Size i = 0; i < particles.size(); ++i) {
+        initial_energy += dot(particles.velocity[i], particles.velocity[i]);
+    }
+    for (int step = 0; step < 5; ++step) solver.step(Real(1e-3));
+
+    Real final_energy = Real(0);
+    Real max_speed = Real(0);
+    for (sph::Size i = 0; i < particles.size(); ++i) {
+        const Vec3 velocity = solver.particles().velocity[i];
+        check(finite(velocity), "incompressible solver keeps velocity finite");
+        const Real speed = norm(velocity);
+        if (speed > max_speed) max_speed = speed;
+        final_energy += dot(velocity, velocity);
+    }
+    check(max_speed < Real(5),
+          "incompressible solver remains bounded over five steps");
+    check(final_energy < initial_energy,
+          "incompressible solver dissipates divergent kinetic energy");
+}
 void test_aerodynamic_metrics() {
     const Real pi = Real(3.14159265358979323846);
     const int samples = 360;
@@ -2163,6 +2276,8 @@ int main() {
     test_force_history();
     test_aerodynamic_metrics();
     test_pressure_projection();
+    test_incompressible_projection();
+    test_incompressible_solver_step();
     test_wall_function_coupling();
     test_density_diffusion();
     test_euler1d_weno_hllc();

@@ -285,7 +285,11 @@ TEST(scene_builds_in_1d_and_3d) {
             "domain_max = 0.4 0 0\n"
             "fluid_min = 0.1 0 0\n"
             "fluid_max = 0.28 0 0\n"
-            "boundary_layers = 2\n");
+            "boundary_layers = 2\n"
+        "boundary_x_min = inlet\n"
+        "boundary_x_max = outlet\n"
+        "boundary_y_min = far_field\n"
+        "boundary_y_max = far_field\n");
         const sph::io::Config cfg = sph::io::Config::parse(in);
         const auto scene = sph::sim::make_dam_break<B>(cfg);
         CHECK(scene.particles.size() > 0);
@@ -299,7 +303,11 @@ TEST(scene_builds_in_1d_and_3d) {
             "domain_max = 0.2 0.2 0.2\n"
             "fluid_min = 0.06 0.06 0.06\n"
             "fluid_max = 0.14 0.14 0.14\n"
-            "boundary_layers = 2\n");
+            "boundary_layers = 2\n"
+        "boundary_x_min = inlet\n"
+        "boundary_x_max = outlet\n"
+        "boundary_y_min = far_field\n"
+        "boundary_y_max = far_field\n");
         const sph::io::Config cfg = sph::io::Config::parse(in);
         const auto scene = sph::sim::make_dam_break<B>(cfg);
         CHECK(scene.particles.size() > 0);
@@ -317,7 +325,11 @@ TEST(sphere_obstacle_scene_builds) {
         "fluid_max = 0.16 0.15 0.15\n"
         "obstacle_center = 0.21 0.1 0.1\n"
         "obstacle_radius = 0.035\n"
-        "boundary_layers = 2\n");
+        "boundary_layers = 2\n"
+        "boundary_x_min = inlet\n"
+        "boundary_x_max = outlet\n"
+        "boundary_y_min = far_field\n"
+        "boundary_y_max = far_field\n");
     const sph::io::Config cfg = sph::io::Config::parse(in);
     const auto scene = sph::sim::make_scene<B>(cfg);
     CHECK(scene.particles.size() > 0);
@@ -682,7 +694,7 @@ TEST(cylinder_flow_force_smoke) {
         "h = 0.1\n"
         "rho0 = 1000\n"
         "c0 = 20\n"
-        "alpha = 0.1\n"
+        "alpha = 0.05\n"
         "domain_min = 0 -0.5 0\n"
         "domain_max = 1.0 0.5 0\n"
         "periodic = 0 0 0\n"
@@ -724,7 +736,103 @@ TEST(cylinder_flow_force_smoke) {
     CHECK(std::isfinite(cl));
     CHECK(cd > Real(0));
     CHECK(std::fabs(cl) < std::fabs(cd));
-}TEST(dam_break_convergence) {
+}TEST(cylinder_unsteady_probe) {
+    std::istringstream in(
+        "scene = cylinder_flow\n"
+        "dimension = 2\n"
+        "spacing = 0.025\n"
+        "h = 0.05\n"
+        "rho0 = 1000\n"
+        "c0 = 10\n"
+        "alpha = 0.05\n"
+        "domain_min = 0 -0.5 0\n"
+        "domain_max = 1.6 0.5 0\n"
+        "periodic = 0 0 0\n"
+        "obstacle_diameter = 0.1\n"
+        "obstacle_center = 0.4 0 0\n"
+        "inflow_velocity = 1 0 0\n"
+        "boundary_layers = 2\n"
+        "boundary_x_min = inlet\n"
+        "boundary_x_max = outlet\n"
+        "boundary_y_min = far_field\n"
+        "boundary_y_max = far_field\n");
+    const sph::io::Config cfg = sph::io::Config::parse(in);
+    auto scene = sph::sim::make_scene<B>(cfg);
+    scene.params.kinematic_viscosity = Real(0.001);
+    scene.params.density_diffusion = Real(0.1);
+    scene.params.incompressible_projection = true;
+    scene.params.projection_relaxation = Real(0.2);
+    scene.params.xsph_strength = Real(0);
+    scene.params.particle_shifting = Real(0);
+    scene.params.implicit_pressure_preconditioner =
+        sph::linalg::PreconditionerKind::Jacobi;
+    sph::physics::SphSolver<B> solver(scene.domain, scene.params);
+    solver.particles() = scene.particles;
+    sph::boundary::BoundaryConditions boundaries;
+    boundaries.x_min = sph::boundary::FaceBoundary::inlet(
+        sph::Vec3(Real(1), Real(0), Real(0)));
+    boundaries.x_max = sph::boundary::FaceBoundary::outlet();
+    boundaries.y_min = sph::boundary::FaceBoundary::far_field(
+        sph::Vec3(Real(1), Real(0), Real(0)));
+    boundaries.y_max = sph::boundary::FaceBoundary::far_field(
+        sph::Vec3(Real(1), Real(0), Real(0)));
+    solver.set_boundary_conditions(boundaries);
+    solver.reset_density();
+
+    const sph::Vec3 center(Real(0.4), Real(0), Real(0));
+    const sph::physics::BoundaryRegion region(center, Real(0.12));
+    const Real diameter = Real(0.1);
+    Real cd_sum = Real(0);
+    Real cl_sum = Real(0);
+    Real cl2_sum = Real(0);
+    int samples = 0;
+    // Startup stability probe only: this is not yet a quantitative cylinder
+    // benchmark.  The projection is under-relaxed because the current SPH
+    // pressure operator is still being validated.
+    const int probe_steps = 100;
+    Real max_speed = Real(0);
+    for (int step = 0; step < probe_steps; ++step) {
+        solver.step(Real(1e-2));
+        if (step % 10 == 0) {
+            sph::backend::HostBuffer<B, Vec3> vv(
+                solver.particles().velocity, false);
+            for (Size i = 0; i < solver.particles().local_count; ++i) {
+                const Real speed = norm(vv[i]);
+                if (speed > max_speed) max_speed = speed;
+            }
+        }
+        if (step % 20 == 0) {
+            const sph::physics::HydrodynamicForce force =
+                sph::physics::boundary_hydrodynamic_force<B>(
+                    solver.particles(), solver.cells(), solver.domain(),
+                    scene.params.h, 2, scene.params.kinematic_viscosity,
+                    sph::math::ViscosityScheme::Standard, center, nullptr,
+                    &region, false);
+            const Real cd = sph::physics::drag_coefficient(
+                force.force, scene.params.rho0, Real(1), diameter);
+            const Real cl = sph::physics::lift_coefficient(
+                force.force, scene.params.rho0, Real(1), diameter);
+            cd_sum += cd;
+            cl_sum += cl;
+            cl2_sum += cl * cl;
+            ++samples;
+            if (step % 200 == 0) {
+                std::cout << "cylinder probe t=" << (step + 1) * 1e-2
+                          << " cd=" << cd << " cl=" << cl << '\n';
+            }
+        }
+    }
+    const Real cd_mean = cd_sum / static_cast<Real>(samples);
+    const Real cl_mean = cl_sum / static_cast<Real>(samples);
+    const Real cl_rms = std::sqrt(cl2_sum / static_cast<Real>(samples));
+    std::cout << "cylinder probe mean: cd=" << cd_mean
+              << " cl=" << cl_mean << " cl_rms=" << cl_rms << '\n';
+    CHECK(std::isfinite(cd_mean));
+    CHECK(std::isfinite(cl_mean));
+    CHECK(std::isfinite(cl_rms));
+    CHECK(max_speed < Real(3));
+}
+TEST(dam_break_convergence) {
     struct Metrics {
         Real front;
         Real energy;
@@ -790,7 +898,7 @@ TEST(dam_break_smoke_test) {
         "rho0 = 1000\n"
         "c0 = 10\n"
         "gamma = 7\n"
-        "alpha = 0.1\n"
+        "alpha = 0.05\n"
         "restitution = 0.3\n"
         "domain_min = 0 0 0\n"
         "domain_max = 0.2 0.2 0\n"
@@ -798,7 +906,11 @@ TEST(dam_break_smoke_test) {
         "gravity = 0 -9.81 0\n"
         "fluid_min = 0.06 0.06 0\n"
         "fluid_max = 0.12 0.14 0\n"
-        "boundary_layers = 2\n");
+        "boundary_layers = 2\n"
+        "boundary_x_min = inlet\n"
+        "boundary_x_max = outlet\n"
+        "boundary_y_min = far_field\n"
+        "boundary_y_max = far_field\n");
     const sph::io::Config cfg = sph::io::Config::parse(in);
     auto scene = sph::sim::make_dam_break<B>(cfg);
 
@@ -830,8 +942,10 @@ TEST(dam_break_smoke_test) {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const std::string filter = argc > 1 ? argv[1] : std::string();
     for (const auto& test_case : test::registry()) {
+        if (!filter.empty() && filter != test_case.name) continue;
         const int before = test::failures();
         std::cout << "[ RUN      ] " << test_case.name << '\n';
         test_case.fn();

@@ -98,13 +98,25 @@ Scene<Backend> make_dam_break(const io::Config& cfg) {
     const Vec3 fluid_min = cfg.vec3("fluid_min", default_fluid_min);
     const Vec3 fluid_max = cfg.vec3("fluid_max", default_fluid_max);
 
+    auto face_is_wall = [&](int axis, bool upper) {
+        const char* key = axis == 0
+                              ? (upper ? "boundary_x_max" : "boundary_x_min")
+                              : (axis == 1
+                                     ? (upper ? "boundary_y_max" : "boundary_y_min")
+                                     : (upper ? "boundary_z_max" : "boundary_z_min"));
+        const std::string kind = cfg.string(key, "wall");
+        return kind == "wall" || kind == "slip_wall" || kind == "slip" ||
+               kind == "no_slip_wall" || kind == "no-slip" ||
+               kind == "noslip";
+    };
     auto is_wall = [&](const Vec3& p) {
         for (int axis = 0; axis < 3; ++axis) {
             if (!domain.axis_active(axis) || domain.is_periodic(axis)) continue;
             const Real c = detail::axis_coord(p, axis);
             const Real l = detail::axis_coord(lo, axis);
             const Real u = detail::axis_coord(hi, axis);
-            if (c < l + wall_thickness || c > u - wall_thickness) return true;
+            if (c < l + wall_thickness && face_is_wall(axis, false)) return true;
+            if (c > u - wall_thickness && face_is_wall(axis, true)) return true;
         }
         return false;
     };
@@ -164,13 +176,25 @@ Scene<Backend> make_sphere_obstacle(const io::Config& cfg) {
         throw std::runtime_error("obstacle_radius must be positive");
     }
 
+    auto face_is_wall = [&](int axis, bool upper) {
+        const char* key = axis == 0
+                              ? (upper ? "boundary_x_max" : "boundary_x_min")
+                              : (axis == 1
+                                     ? (upper ? "boundary_y_max" : "boundary_y_min")
+                                     : (upper ? "boundary_z_max" : "boundary_z_min"));
+        const std::string kind = cfg.string(key, "wall");
+        return kind == "wall" || kind == "slip_wall" || kind == "slip" ||
+               kind == "no_slip_wall" || kind == "no-slip" ||
+               kind == "noslip";
+    };
     auto is_wall = [&](const Vec3& p) {
         for (int axis = 0; axis < 3; ++axis) {
             if (!domain.axis_active(axis) || domain.is_periodic(axis)) continue;
             const Real c = detail::axis_coord(p, axis);
             const Real l = detail::axis_coord(lo, axis);
             const Real u = detail::axis_coord(hi, axis);
-            if (c < l + wall_thickness || c > u - wall_thickness) return true;
+            if (c < l + wall_thickness && face_is_wall(axis, false)) return true;
+            if (c > u - wall_thickness && face_is_wall(axis, true)) return true;
         }
         return false;
     };
@@ -259,13 +283,25 @@ Scene<Backend> make_cylinder_flow(const io::Config& cfg) {
     scene.domain = Domain(lo, hi, periodic);
     const Domain domain = scene.domain;
 
+    auto face_is_wall = [&](int axis, bool upper) {
+        const char* key = axis == 0
+                              ? (upper ? "boundary_x_max" : "boundary_x_min")
+                              : (axis == 1
+                                     ? (upper ? "boundary_y_max" : "boundary_y_min")
+                                     : (upper ? "boundary_z_max" : "boundary_z_min"));
+        const std::string kind = cfg.string(key, "wall");
+        return kind == "wall" || kind == "slip_wall" || kind == "slip" ||
+               kind == "no_slip_wall" || kind == "no-slip" ||
+               kind == "noslip";
+    };
     auto is_wall = [&](const Vec3& p) {
         for (int axis = 0; axis < 3; ++axis) {
             if (!domain.axis_active(axis) || domain.is_periodic(axis)) continue;
             const Real c = detail::axis_coord(p, axis);
             const Real l = detail::axis_coord(lo, axis);
             const Real u = detail::axis_coord(hi, axis);
-            if (c < l + wall_thickness || c > u - wall_thickness) return true;
+            if (c < l + wall_thickness && face_is_wall(axis, false)) return true;
+            if (c > u - wall_thickness && face_is_wall(axis, true)) return true;
         }
         return false;
     };
@@ -310,6 +346,7 @@ Scene<Backend> make_cylinder_flow(const io::Config& cfg) {
         for (Size i = 0; i < fluid_positions.size(); ++i) velocity[i] = inflow;
     }
     detail::configure_params(scene, cfg, 2, h, rho0);
+    if (!cfg.has("gravity")) scene.params.gravity = Vec3();
     return scene;
 }
 // 2D flow past a NACA0012 airfoil.  The profile is a dynamic-boundary shell

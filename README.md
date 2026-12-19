@@ -176,6 +176,10 @@ max = 0.35 0.45 0
 | `implicit_pressure` | bool | `false` | 启用密度不变量压力投影 |
 | `implicit_pressure_tolerance` | real | `1e-8` | 压力投影 Krylov 相对残差 |
 | `implicit_pressure_max_iterations` | int | `1000` | 压力投影最大迭代数 |
+| `incompressible_projection` | bool | `false` | 启用散度驱动的低速不可压投影（与 `implicit_pressure` 独立） |
+| `projection_relaxation` | real | `1` | 不可压投影速度修正的欠松弛系数，范围 `(0,1]` |
+| `xsph_strength` | real | `0` | XSPH 速度平滑强度，用于抑制不可压长时积分中的速度噪声 |
+| `particle_shifting` | real | `0` | 粒子平移正则化强度，沿 SPH 浓度梯度降低粒子聚集 |
 | `mls_correction` | bool | `false` | 启用 MLS 一阶核梯度修正 |
 | `les` | bool | `false` | 启用 Smagorinsky LES 粘性 |
 | `smagorinsky_cs` | real | `0.1` | Smagorinsky 系数 |
