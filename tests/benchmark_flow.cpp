@@ -173,7 +173,9 @@ int run_grid_benchmark() {
         }
         return total;
     };
-    grid.set_uniform_velocity(1, 0);    const sph::Real initial_circulation = env_real("SPH_CIRCULATION", 0);
+    grid.set_uniform_velocity(1, 0);
+    if (std::getenv("SPH_CUBIC")) grid.set_cubic_sampling(true);
+    const sph::Real initial_circulation = env_real("SPH_CIRCULATION", 0);
     if (initial_circulation != 0) {
         const sph::Real two_pi = sph::Real(6.283185307179586);
         for (int j = 0; j < ny; ++j) {

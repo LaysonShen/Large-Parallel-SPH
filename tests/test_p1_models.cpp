@@ -546,6 +546,10 @@ void test_grid_fluid_solver() {
                           sph::physics::GridFluid2D::wall(),
                           sph::physics::GridFluid2D::wall());
         grid.set_uniform_velocity(Real(1), Real(0));
+        grid.set_cubic_sampling(true);
+        check(std::fabs(grid.sample_u(Real(0.25), Real(0.25)) - Real(1)) <
+                  Real(1e-12),
+              "cubic sampling preserves a uniform velocity");
         for (int step = 0; step < 5; ++step) {
             grid.step(Real(0.01), Real(0), Vec3());
         }

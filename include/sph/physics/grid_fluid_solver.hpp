@@ -108,6 +108,8 @@ public:
         apply_velocity_boundaries();
     }
 
+    void set_cubic_sampling(bool value) { cubic_sampling_ = value; }
+    bool cubic_sampling() const { return cubic_sampling_; }
     Real sample_u(Real x, Real y) const {
         Real fx = (x - x0_) / dx_;
         Real fy = (y - y0_) / dy_ - Real(0.5);
@@ -239,6 +241,72 @@ private:
         return upper ? y_max_ : y_min_;
     }
 
+    static Real cubic_interp(Real a, Real b, Real c, Real d, Real t) {
+        return b + Real(0.5) * t *
+            (c - a + t * (Real(2) * a - Real(5) * b + Real(4) * c - d +
+                          t * (Real(3) * (b - c) + d - a)));
+    }
+
+    int sample_index(int value, int count, bool periodic) const {
+        if (periodic) return ((value % count) + count) % count;
+        return std::min(std::max(value, 0), count - 1);
+    }
+
+    Real sample_u_cubic(Real x, Real y) const {
+        const bool px = x_periodic();
+        Real fx = (x - x0_) / dx_;
+        Real fy = (y - y0_) / dy_ - Real(0.5);
+        if (px) {
+            fx = wrap(fx, static_cast<Real>(nx_));
+        } else {
+            fx = clampv(fx, Real(0), static_cast<Real>(nx_));
+        }
+        fy = clampv(fy, Real(0), static_cast<Real>(ny_ - 1));
+        const int i0 = static_cast<int>(std::floor(fx));
+        const int j0 = static_cast<int>(std::floor(fy));
+        const Real tx = fx - static_cast<Real>(i0);
+        const Real ty = fy - static_cast<Real>(j0);
+        Real rows[4];
+        for (int dj = 0; dj < 4; ++dj) {
+            const int j = std::min(std::max(j0 - 1 + dj, 0), ny_ - 1);
+            Real values[4];
+            for (int di = 0; di < 4; ++di) {
+                const int i = sample_index(i0 - 1 + di, nx_, px);
+                values[di] = u(i, j);
+            }
+            rows[dj] = cubic_interp(values[0], values[1], values[2],
+                                    values[3], tx);
+        }
+        return cubic_interp(rows[0], rows[1], rows[2], rows[3], ty);
+    }
+
+    Real sample_v_cubic(Real x, Real y) const {
+        const bool px = x_periodic();
+        Real fx = (x - x0_) / dx_ - Real(0.5);
+        Real fy = (y - y0_) / dy_;
+        if (px) {
+            fx = wrap(fx, static_cast<Real>(nx_));
+        } else {
+            fx = clampv(fx, Real(0), static_cast<Real>(nx_ - 1));
+        }
+        fy = clampv(fy, Real(0), static_cast<Real>(ny_));
+        const int i0 = static_cast<int>(std::floor(fx));
+        const int j0 = static_cast<int>(std::floor(fy));
+        const Real tx = fx - static_cast<Real>(i0);
+        const Real ty = fy - static_cast<Real>(j0);
+        Real rows[4];
+        for (int dj = 0; dj < 4; ++dj) {
+            const int j = std::min(std::max(j0 - 1 + dj, 0), ny_);
+            Real values[4];
+            for (int di = 0; di < 4; ++di) {
+                const int i = std::min(std::max(i0 - 1 + di, 0), nx_ - 1);
+                values[di] = v(i, j);
+            }
+            rows[dj] = cubic_interp(values[0], values[1], values[2],
+                                    values[3], tx);
+        }
+        return cubic_interp(rows[0], rows[1], rows[2], rows[3], ty);
+    }
     void advect(Real dt) {
         std::vector<Real> un = u_;
         std::vector<Real> vn = v_;
@@ -581,6 +649,7 @@ private:
     Vec3 force_;
     Vec3 moment_;
     Real max_divergence_ = Real(0);
+    bool cubic_sampling_ = false;
 };
 
 } // namespace physics
