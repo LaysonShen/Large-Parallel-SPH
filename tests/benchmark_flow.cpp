@@ -100,7 +100,7 @@ int run_grid_benchmark() {
                 if (local.x >= 0 && local.x <= chord) {
                     const sph::Real thickness =
                         sph::preprocess::naca4_thickness(local.x / chord, 0.12) * chord;
-                    solid = std::fabs(local.y) < thickness + 0.25 * dy;
+                    solid = std::fabs(local.y) < thickness + 0.75 * dy;
                 }
             } else {
                 const sph::Real ddx = x - center.x;
