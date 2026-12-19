@@ -138,7 +138,35 @@ int run_grid_benchmark() {
             sph::Vec3 normal(-tangent.y, tangent.x, 0);
             const sph::Vec3 mid = (a + b) * sph::Real(0.5);
             if (sph::dot(normal, mid - center) < 0) normal = normal * -1;
-            const sph::Real pressure = g.sample_p(mid.x, mid.y);
+            const int ci = std::min(std::max(
+                static_cast<int>(std::floor((mid.x - g.x0()) / g.dx())), 0),
+                g.nx() - 1);
+            const int cj = std::min(std::max(
+                static_cast<int>(std::floor((mid.y - g.y0()) / g.dy())), 0),
+                g.ny() - 1);
+            sph::Real pressure = 0;
+            sph::Real best_distance = sph::Real(1e30);
+            for (int dj = -2; dj <= 2; ++dj) {
+                for (int di = -2; di <= 2; ++di) {
+                    const int ni = ci + di;
+                    const int nj = cj + dj;
+                    if (ni < 0 || ni >= g.nx() || nj < 0 || nj >= g.ny()) {
+                        continue;
+                    }
+                    if (g.solid_cell(ni, nj)) continue;
+                    const sph::Real cx = g.x0() + (static_cast<sph::Real>(ni) +
+                                                   sph::Real(0.5)) * g.dx();
+                    const sph::Real cy = g.y0() + (static_cast<sph::Real>(nj) +
+                                                   sph::Real(0.5)) * g.dy();
+                    const sph::Real distance =
+                        (cx - mid.x) * (cx - mid.x) +
+                        (cy - mid.y) * (cy - mid.y);
+                    if (distance < best_distance) {
+                        best_distance = distance;
+                        pressure = g.p(ni, nj);
+                    }
+                }
+            }
             const sph::Vec3 f = normal * (-pressure * ds);
             total.force += f;
             total.moment += sph::cross(mid - center, f);
