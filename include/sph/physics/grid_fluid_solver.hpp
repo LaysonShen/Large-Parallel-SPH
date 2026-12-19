@@ -217,6 +217,32 @@ public:
         compute_force(force_center, kinematic_viscosity);
     }
 
+    Real circulation(const Vec3& center, Real radius, int segments = 64) const {
+        if (!(radius > Real(0)) || segments < 4) return Real(0);
+        const Real step = Real(2) * radius / static_cast<Real>(segments);
+        Real total = Real(0);
+        for (int k = 0; k < segments; ++k) {
+            const Real offset = (static_cast<Real>(k) + Real(0.5)) * step;
+            total += sample_u(center.x - radius + offset,
+                              center.y - radius) * step;
+        }
+        for (int k = 0; k < segments; ++k) {
+            const Real offset = (static_cast<Real>(k) + Real(0.5)) * step;
+            total += sample_v(center.x + radius,
+                              center.y - radius + offset) * step;
+        }
+        for (int k = 0; k < segments; ++k) {
+            const Real offset = (static_cast<Real>(k) + Real(0.5)) * step;
+            total -= sample_u(center.x + radius - offset,
+                              center.y + radius) * step;
+        }
+        for (int k = 0; k < segments; ++k) {
+            const Real offset = (static_cast<Real>(k) + Real(0.5)) * step;
+            total -= sample_v(center.x - radius,
+                              center.y + radius - offset) * step;
+        }
+        return total;
+    }
     Real divergence(int i, int j) const {
         return (u(i + 1, j) - u(i, j)) / dx_ +
                (v(i, j + 1) - v(i, j)) / dy_;

@@ -219,6 +219,11 @@ int run_grid_benchmark() {
         }
     }
 
+    const sph::Vec3 circulation_center = center;
+    const sph::Real circulation_radius = naca ? sph::Real(0.3) : sph::Real(0.12);
+    sph::Real circulation_start = 0;
+    sph::Real circulation_end = 0;
+    sph::Real circulation_sum = 0;
     std::vector<sph::Real> cl_history;
     sph::Real cd_sum = 0;
     sph::Real cl_sum = 0;
@@ -251,6 +256,13 @@ int run_grid_benchmark() {
             }
         }
         if (step + 1 <= warmup) continue;
+        const sph::Real circulation =
+            grid.circulation(circulation_center, circulation_radius);
+        if (samples == 0) circulation_start = circulation;
+        circulation_end = circulation;
+        circulation_sum += circulation;
+
+
         const sph::Real speed = std::max(u_mean, sph::Real(1e-6));
         const sph::physics::HydrodynamicForce force = surface_force(grid);
         const sph::Real cd = sph::physics::drag_coefficient(
@@ -370,6 +382,9 @@ int run_grid_benchmark() {
               << ",\"cd_mask\":" << cd_mask_mean
               << ",\"cl_mask\":" << cl_mask_mean
               << ",\"cm_mask\":" << cm_mask_mean
+              << ",\"circulation_start\":" << circulation_start
+              << ",\"circulation_end\":" << circulation_end
+              << ",\"circulation_mean\":" << (samples > 0 ? circulation_sum / static_cast<sph::Real>(samples) : sph::Real(0))
               << ",\"st\":" << st
               << ",\"st_fft\":" << st_fft
               << ",\"u_mean\":" << u_mean
@@ -519,6 +534,11 @@ int main(int argc, char** argv) {
         }
     }
 
+    const sph::Vec3 circulation_center = center;
+    const sph::Real circulation_radius = naca ? sph::Real(0.3) : sph::Real(0.12);
+    sph::Real circulation_start = 0;
+    sph::Real circulation_end = 0;
+    sph::Real circulation_sum = 0;
     std::vector<sph::Real> cl_history;
     std::vector<sph::Real> time_history;
     sph::Real cd_sum = sph::Real(0);
@@ -561,6 +581,7 @@ int main(int argc, char** argv) {
                                      ? local_u / static_cast<sph::Real>(fluid_count)
                                      : sph::Real(0);
         if (step + 1 <= warmup) continue;
+
 
         const sph::physics::HydrodynamicForce force =
             sph::physics::boundary_hydrodynamic_force<Backend>(
@@ -728,6 +749,9 @@ int main(int argc, char** argv) {
               << ",\"cd_grid\":" << cd_grid_mean
               << ",\"cl_grid\":" << cl_grid_mean
               << ",\"cm_grid\":" << cm_grid_mean
+              << ",\"circulation_start\":" << circulation_start
+              << ",\"circulation_end\":" << circulation_end
+              << ",\"circulation_mean\":" << (samples > 0 ? circulation_sum / static_cast<sph::Real>(samples) : sph::Real(0))
               << ",\"st\":" << st
               << ",\"st_fft\":" << st_fft
               << ",\"u_mean\":" << u_mean

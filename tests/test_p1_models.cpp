@@ -536,6 +536,25 @@ void test_vortex_panel() {
     check(cl5 > Real(0.45) && cl5 < Real(0.7),
           "vortex panel gives a plausible NACA0012 lift at five degrees");
 }
+void test_grid_circulation() {
+    sph::physics::GridFluid2D grid(24, 12, Real(0.05), Real(0.05),
+                                   Real(0), Real(0));
+    grid.set_boundary(sph::physics::GridFluid2D::periodic(),
+                      sph::physics::GridFluid2D::periodic(),
+                      sph::physics::GridFluid2D::wall(),
+                      sph::physics::GridFluid2D::wall());
+    for (int j = 0; j < grid.ny(); ++j) {
+        const Real y = (static_cast<Real>(j) + Real(0.5)) * grid.dy();
+        for (int i = 0; i <= grid.nx(); ++i) grid.u(i, j) = Real(0.1) * y;
+    }
+    for (int j = 0; j <= grid.ny(); ++j) {
+        for (int i = 0; i < grid.nx(); ++i) grid.v(i, j) = Real(0);
+    }
+    const Real gamma = grid.circulation(Vec3(Real(0.6), Real(0.3), 0),
+                                        Real(0.2));
+    check(std::fabs(gamma + Real(0.016)) < Real(1e-4),
+          "grid circulation matches the vorticity of a linear shear");
+}
 void test_grid_fluid_solver() {
     const Real pi = Real(3.14159265358979323846);
     {
@@ -2548,6 +2567,7 @@ int main() {
     test_incompressible_solver_step();
     test_grid_incompressible_projection();
     test_grid_fluid_solver();
+    test_grid_circulation();
     test_vortex_panel();
     test_scheme_matrix();
     test_wall_function_coupling();
