@@ -6,6 +6,7 @@
 
 #include "sph/sph.hpp"
 #include "sph/physics/grid_fluid_solver.hpp"
+#include "sph/validation/vortex_panel.hpp"
 
 namespace {
 
@@ -397,6 +398,19 @@ void test_grid_incompressible_projection() {
     mean_x /= static_cast<Real>(particles.size());
     check(std::fabs(mean_x) < Real(1e-8),
           "grid projection preserves the zero mean velocity");
+}
+void test_vortex_panel() {
+    const Real pi = Real(3.14159265358979323846);
+    const std::vector<Vec3> surface =
+        sph::preprocess::naca0012_surface(80, Real(0.5));
+    const Real cl0 = sph::validation::vortex_panel_lift(
+        surface, Real(0), Real(0.5));
+    check(std::fabs(cl0) < Real(0.05),
+          "vortex panel gives zero lift for a symmetric airfoil at zero angle");
+    const Real cl5 = sph::validation::vortex_panel_lift(
+        surface, Real(5) * pi / Real(180), Real(0.5));
+    check(cl5 > Real(0.45) && cl5 < Real(0.7),
+          "vortex panel gives a plausible NACA0012 lift at five degrees");
 }
 void test_grid_fluid_solver() {
     const Real pi = Real(3.14159265358979323846);
@@ -2406,6 +2420,7 @@ int main() {
     test_incompressible_solver_step();
     test_grid_incompressible_projection();
     test_grid_fluid_solver();
+    test_vortex_panel();
     test_wall_function_coupling();
     test_density_diffusion();
     test_euler1d_weno_hllc();
