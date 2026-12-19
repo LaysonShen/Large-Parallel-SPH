@@ -23,6 +23,7 @@
 #include "sph/physics/eos.hpp"
 #include "sph/physics/implicit_viscosity.hpp"
 #include "sph/physics/pressure_projection.hpp"
+#include "sph/physics/grid_pressure_projection.hpp"
 #include "sph/time/integrators.hpp"
 #include "sph/turbulence/smagorinsky.hpp"
 #include "sph/turbulence/dynamic_smagorinsky.hpp"
@@ -96,6 +97,8 @@ public:
         Real projection_relaxation;
         Real xsph_strength;
         Real particle_shifting;
+        bool grid_projection;
+        Real projection_grid_spacing;
         linalg::SolverKind implicit_pressure_solver;
         linalg::PreconditionerKind implicit_pressure_preconditioner;
         linalg::SolverOptions implicit_pressure_options;
@@ -131,7 +134,8 @@ public:
               dg_velocity(), implicit_pressure(false),
               incompressible_projection(false),
               projection_relaxation(Real(1)), xsph_strength(Real(0)),
-              particle_shifting(Real(0)),
+              particle_shifting(Real(0)), grid_projection(false),
+              projection_grid_spacing(Real(0)),
               implicit_pressure_solver(linalg::SolverKind::BiCGSTAB),
               implicit_pressure_preconditioner(
                   linalg::PreconditionerKind::IluZero),
@@ -189,13 +193,23 @@ public:
         integrate(dt);
         rebuild_cells();
         const PressureProjectionResult projection =
-            incompressible_pressure_projection(
-                particles_, cells_, domain_, params_.h, params_.dimension,
-                params_.rho0, dt, boundary_conditions_, true,
-                params_.implicit_pressure_solver,
-                params_.implicit_pressure_preconditioner,
-                params_.implicit_pressure_options,
-                params_.projection_relaxation);
+            (params_.grid_projection && params_.dimension == 2)
+                ? grid_incompressible_pressure_projection(
+                      particles_, domain_, params_.h, params_.dimension,
+                      params_.rho0, dt, boundary_conditions_,
+                      params_.projection_grid_spacing, true,
+                      params_.implicit_pressure_solver,
+                      params_.implicit_pressure_preconditioner,
+                      params_.implicit_pressure_options,
+                      params_.projection_relaxation)
+                : incompressible_pressure_projection(
+                      particles_, cells_, domain_, params_.h,
+                      params_.dimension, params_.rho0, dt,
+                      boundary_conditions_, true,
+                      params_.implicit_pressure_solver,
+                      params_.implicit_pressure_preconditioner,
+                      params_.implicit_pressure_options,
+                      params_.projection_relaxation);
         if (!projection.converged) {
             throw std::runtime_error(
                 "incompressible pressure projection did not converge");

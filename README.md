@@ -180,6 +180,8 @@ max = 0.35 0.45 0
 | `projection_relaxation` | real | `1` | 不可压投影速度修正的欠松弛系数，范围 `(0,1]` |
 | `xsph_strength` | real | `0` | XSPH 速度平滑强度，用于抑制不可压长时积分中的速度噪声 |
 | `particle_shifting` | real | `0` | 粒子平移正则化强度，沿 SPH 浓度梯度降低粒子聚集 |
+| `grid_projection` | bool | `false` | 二维时改用笛卡尔粒子-网格 MAC 投影 |
+| `projection_grid_spacing` | real | `0` | 网格投影单元尺寸；`0` 表示使用 `h` |
 | `mls_correction` | bool | `false` | 启用 MLS 一阶核梯度修正 |
 | `les` | bool | `false` | 启用 Smagorinsky LES 粘性 |
 | `smagorinsky_cs` | real | `0.1` | Smagorinsky 系数 |

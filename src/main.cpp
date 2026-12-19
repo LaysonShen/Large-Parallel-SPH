@@ -92,6 +92,10 @@ int run(const std::string& path) {
         cfg.real("xsph_strength", sph::Real(0));
     scene.params.particle_shifting =
         cfg.real("particle_shifting", sph::Real(0));
+    scene.params.grid_projection =
+        cfg.boolean("grid_projection", false);
+    scene.params.projection_grid_spacing =
+        cfg.real("projection_grid_spacing", sph::Real(0));
     scene.params.implicit_pressure_options.relative_tolerance =
         cfg.real("implicit_pressure_tolerance", sph::Real(1e-8));
     scene.params.implicit_pressure_options.max_iterations =

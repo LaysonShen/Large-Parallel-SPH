@@ -349,6 +349,54 @@ void test_incompressible_projection() {
     check(energy < Real(0.5) * static_cast<Real>(particles.size()),
           "incompressible projection removes divergent kinetic energy");
 }
+void test_grid_incompressible_projection() {
+    const Real length = Real(0.8);
+    const Real spacing = Real(0.05);
+    const Real h = Real(0.1);
+    const int side = 16;
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(length, length, 0),
+                             sph::Vec3i(1, 1, 0));
+    sph::ParticleSet<B> particles;
+    particles.resize(static_cast<sph::Size>(side * side));
+    const Real pi = Real(3.14159265358979323846);
+    for (int j = 0; j < side; ++j) {
+        for (int i = 0; i < side; ++i) {
+            const sph::Size index = static_cast<sph::Size>(j * side + i);
+            const Real x = (static_cast<Real>(i) + Real(0.5)) * spacing;
+            const Real y = (static_cast<Real>(j) + Real(0.5)) * spacing;
+            particles.position[index] = Vec3(x, y, 0);
+            particles.velocity[index] =
+                Vec3(std::sin(Real(2) * pi * x / length), Real(0), Real(0));
+            particles.mass[index] = spacing * spacing;
+            particles.density[index] = Real(1);
+            particles.pressure[index] = Real(0);
+            particles.material[index] = sph::material_fluid;
+        }
+    }
+    const sph::physics::PressureProjectionResult result =
+        sph::physics::grid_incompressible_pressure_projection(
+            particles, domain, h, 2, Real(1), Real(1e-3),
+            sph::boundary::BoundaryConditions(), spacing, false,
+            sph::linalg::SolverKind::BiCGSTAB,
+            sph::linalg::PreconditionerKind::Jacobi);
+    check(result.converged, "grid projection solve converged");
+    check(result.max_divergence_before > Real(1e-8),
+          "grid projection sees a divergent field");
+    check(result.max_divergence_after <
+              Real(0.1) * result.max_divergence_before,
+          "grid projection reduces divergence by an order of magnitude");
+    Real mean_x = Real(0);
+    for (sph::Size i = 0; i < particles.size(); ++i) {
+        check(finite(particles.velocity[i]),
+              "grid projection keeps velocity finite");
+        check(std::isfinite(particles.pressure[i]),
+              "grid projection writes finite pressure");
+        mean_x += particles.velocity[i].x;
+    }
+    mean_x /= static_cast<Real>(particles.size());
+    check(std::fabs(mean_x) < Real(1e-8),
+          "grid projection preserves the zero mean velocity");
+}
 void test_incompressible_solver_step() {
     const Real length = Real(0.8);
     const Real spacing = Real(0.1);
@@ -2278,6 +2326,7 @@ int main() {
     test_pressure_projection();
     test_incompressible_projection();
     test_incompressible_solver_step();
+    test_grid_incompressible_projection();
     test_wall_function_coupling();
     test_density_diffusion();
     test_euler1d_weno_hllc();
