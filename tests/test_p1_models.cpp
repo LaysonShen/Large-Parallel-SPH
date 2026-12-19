@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "sph/sph.hpp"
+#include "sph/physics/grid_fluid_solver.hpp"
 
 namespace {
 
@@ -396,6 +397,83 @@ void test_grid_incompressible_projection() {
     mean_x /= static_cast<Real>(particles.size());
     check(std::fabs(mean_x) < Real(1e-8),
           "grid projection preserves the zero mean velocity");
+}
+void test_grid_fluid_solver() {
+    const Real pi = Real(3.14159265358979323846);
+    {
+        sph::physics::GridFluid2D grid(24, 12, Real(0.05), Real(0.05),
+                                       Real(0), Real(0));
+        grid.set_boundary(sph::physics::GridFluid2D::periodic(),
+                          sph::physics::GridFluid2D::periodic(),
+                          sph::physics::GridFluid2D::wall(),
+                          sph::physics::GridFluid2D::wall());
+        grid.set_uniform_velocity(Real(1), Real(0));
+        for (int step = 0; step < 5; ++step) {
+            grid.step(Real(0.01), Real(0), Vec3());
+        }
+        check(grid.max_divergence() < Real(1e-8),
+              "grid fluid keeps a uniform flow divergence-free");
+        for (int j = 1; j < grid.ny() - 1; ++j) {
+            for (int i = 1; i < grid.nx(); ++i) {
+                check(std::fabs(grid.u(i, j) - Real(1)) < Real(1e-6),
+                      "grid fluid preserves uniform streamwise velocity");
+            }
+        }
+    }
+    {
+        sph::physics::GridFluid2D grid(24, 12, Real(0.05), Real(0.05),
+                                       Real(0), Real(0));
+        grid.set_boundary(sph::physics::GridFluid2D::periodic(),
+                          sph::physics::GridFluid2D::periodic(),
+                          sph::physics::GridFluid2D::wall(),
+                          sph::physics::GridFluid2D::wall());
+        for (int j = 1; j < grid.ny() - 1; ++j) {
+            for (int i = 1; i < grid.nx(); ++i) {
+                grid.u(i, j) = std::sin(
+                    Real(2) * pi * static_cast<Real>(i) /
+                    static_cast<Real>(grid.nx()));
+            }
+        }
+        Real before = Real(0);
+        for (int j = 1; j < grid.ny() - 1; ++j) {
+            for (int i = 1; i < grid.nx(); ++i) {
+                before = std::max(before, std::fabs(grid.divergence(i, j)));
+            }
+        }
+        grid.step(Real(0.01), Real(0), Vec3());
+        check(before > Real(1e-6), "grid fluid test starts divergent");
+        check(grid.max_divergence() < Real(0.2) * before,
+              "grid fluid projection reduces divergence");
+    }
+    {
+        sph::physics::GridFluid2D grid(40, 20, Real(0.025), Real(0.025),
+                                       Real(0), Real(0));
+        grid.set_boundary(sph::physics::GridFluid2D::periodic(),
+                          sph::physics::GridFluid2D::periodic(),
+                          sph::physics::GridFluid2D::far_field(),
+                          sph::physics::GridFluid2D::far_field());
+        const Real cx = Real(0.5);
+        const Real cy = Real(0.25);
+        const Real radius = Real(0.1);
+        for (int j = 0; j < grid.ny(); ++j) {
+            for (int i = 0; i < grid.nx(); ++i) {
+                const Real x = (static_cast<Real>(i) + Real(0.5)) * grid.dx();
+                const Real y = (static_cast<Real>(j) + Real(0.5)) * grid.dy();
+                const Real dx = x - cx;
+                const Real dy = y - cy;
+                grid.set_solid(i, j, dx * dx + dy * dy < radius * radius);
+            }
+        }
+        grid.set_uniform_velocity(Real(1), Real(0));
+        for (int step = 0; step < 20; ++step) {
+            grid.step(Real(0.01), Real(0.001),
+                      Vec3(Real(0.01), Real(0), Real(0)), Vec3(cx, cy, 0));
+        }
+        check(std::isfinite(grid.force().x) && std::isfinite(grid.force().y),
+              "grid fluid surface force is finite");
+        check(grid.force().x > Real(0),
+              "grid fluid pressure force points downstream");
+    }
 }
 void test_incompressible_solver_step() {
     const Real length = Real(0.8);
@@ -2327,6 +2405,7 @@ int main() {
     test_incompressible_projection();
     test_incompressible_solver_step();
     test_grid_incompressible_projection();
+    test_grid_fluid_solver();
     test_wall_function_coupling();
     test_density_diffusion();
     test_euler1d_weno_hllc();
