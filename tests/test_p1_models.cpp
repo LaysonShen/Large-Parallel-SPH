@@ -480,6 +480,48 @@ void test_scheme_matrix() {
                   sph::turbulence::turbulence_model_name(model)) == model,
               "every turbulence model round-trips");
     }
+    const sph::math::EulerFlux euler_fluxes[] = {
+        sph::math::EulerFlux::Hllc, sph::math::EulerFlux::Hll,
+        sph::math::EulerFlux::Rusanov, sph::math::EulerFlux::Roe};
+    const sph::math::EulerReconstruction reconstructions[] = {
+        sph::math::EulerReconstruction::FirstOrder,
+        sph::math::EulerReconstruction::Muscl,
+        sph::math::EulerReconstruction::Weno5,
+        sph::math::EulerReconstruction::WenoZ};
+    const sph::math::FluxLimiter limiters[] = {
+        sph::math::FluxLimiter::Minmod, sph::math::FluxLimiter::Superbee,
+        sph::math::FluxLimiter::VanLeer, sph::math::FluxLimiter::Mc,
+        sph::math::FluxLimiter::Osher, sph::math::FluxLimiter::Koren,
+        sph::math::FluxLimiter::VanAlbada};
+    for (sph::math::EulerFlux flux : euler_fluxes) {
+        for (sph::math::EulerReconstruction reconstruction : reconstructions) {
+            for (sph::math::FluxLimiter limiter : limiters) {
+                sph::math::Euler1dSolver solver(
+                    32, Real(1), Real(1.4), flux,
+                    sph::math::EulerBoundary::Periodic, reconstruction, limiter);
+                for (int i = 0; i < solver.size(); ++i) {
+                    sph::math::PrimitiveState state;
+                    state.density = Real(1) + Real(1e-3) *
+                        std::sin(Real(6.283185307179586) * i /
+                                 static_cast<Real>(solver.size()));
+                    state.velocity = Real(0.01);
+                    state.pressure = Real(1);
+                    solver.set_primitive(i, state);
+                }
+                const Real dt = Real(0.2) * solver.dx() / Real(1.3);
+                for (int step = 0; step < 5; ++step) solver.step(dt);
+                for (int i = 0; i < solver.size(); ++i) {
+                    const sph::math::EulerState& state = solver.state(i);
+                    check(std::isfinite(state.density) &&
+                              std::isfinite(state.momentum) &&
+                              std::isfinite(state.energy),
+                          "every Euler flux/reconstruction/limiter is finite");
+                    check(state.density > Real(0),
+                          "every Euler flux/reconstruction/limiter stays positive");
+                }
+            }
+        }
+    }
 }
 void test_vortex_panel() {
     const Real pi = Real(3.14159265358979323846);
