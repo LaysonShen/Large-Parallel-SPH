@@ -173,7 +173,35 @@ int run_grid_benchmark() {
         }
         return total;
     };
-    grid.set_uniform_velocity(1, 0);
+    grid.set_uniform_velocity(1, 0);    const sph::Real initial_circulation = env_real("SPH_CIRCULATION", 0);
+    if (initial_circulation != 0) {
+        const sph::Real two_pi = sph::Real(6.283185307179586);
+        for (int j = 0; j < ny; ++j) {
+            for (int i = 0; i <= nx; ++i) {
+                if (grid.solid_cell(i - 1, j) || grid.solid_cell(i, j)) continue;
+                const sph::Real x = x_min + static_cast<sph::Real>(i) * dx;
+                const sph::Real y = -half_height +
+                    (static_cast<sph::Real>(j) + sph::Real(0.5)) * dy;
+                const sph::Real rx = x - center.x;
+                const sph::Real ry = y - center.y;
+                const sph::Real r2 = rx * rx + ry * ry + sph::Real(1e-12);
+                grid.u(i, j) += -initial_circulation * ry / (two_pi * r2);
+            }
+        }
+        for (int j = 0; j <= ny; ++j) {
+            for (int i = 0; i < nx; ++i) {
+                if (grid.solid_cell(i, j - 1) || grid.solid_cell(i, j)) continue;
+                const sph::Real x = x_min +
+                    (static_cast<sph::Real>(i) + sph::Real(0.5)) * dx;
+                const sph::Real y = -half_height + static_cast<sph::Real>(j) * dy;
+                const sph::Real rx = x - center.x;
+                const sph::Real ry = y - center.y;
+                const sph::Real r2 = rx * rx + ry * ry + sph::Real(1e-12);
+                grid.v(i, j) += initial_circulation * rx / (two_pi * r2);
+            }
+        }
+    }
+
     if (perturbation != 0) {
         for (int j = 1; j < ny; ++j) {
             for (int i = 0; i < nx; ++i) {
