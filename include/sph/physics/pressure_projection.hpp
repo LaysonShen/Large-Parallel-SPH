@@ -471,9 +471,12 @@ PressureProjectionResult incompressible_pressure_projection(
             }
         }
         std::vector<Real> mode_pressure;
+        linalg::SolverOptions mode_options = options;
+        mode_options.max_iterations =
+            std::min(options.max_iterations, 100);
         const linalg::SolverResult mode_solved = linalg::solve_sparse(
             matrix, mode_rhs, mode_pressure, solver_kind, preconditioner,
-            options);
+            mode_options);
         if (mode_solved.converged) {
             const Real denominator =
                 mode_pressure[kutta_upper] - mode_pressure[kutta_lower];

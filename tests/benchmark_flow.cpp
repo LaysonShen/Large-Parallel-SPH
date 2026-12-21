@@ -680,8 +680,9 @@ int main(int argc, char** argv) {
                 for (sph::Size j = 0; j < count; ++j) {
                     const sph::Real rx = position[k].x - vortices[j].x;
                     const sph::Real ry = position[k].y - vortices[j].y;
+                    const sph::Real core = sph::Real(0.25) * h;
                     const sph::Real r2 =
-                        rx * rx + ry * ry + sph::Real(1e-12);
+                        rx * rx + ry * ry + core * core;
                     value.x -= ry / (two_pi * r2);
                     value.y += rx / (two_pi * r2);
                 }
