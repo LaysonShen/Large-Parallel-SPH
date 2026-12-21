@@ -822,8 +822,27 @@ int main(int argc, char** argv) {
             if (kutta_surface[i].x > kutta_surface[trailing].x) trailing = i;
         }
         const sph::Vec3 te = kutta_surface[trailing];
-        const sph::Vec3 upper_target = te + sph::Vec3(0, 0.5 * h, 0);
-        const sph::Vec3 lower_target = te - sph::Vec3(0, 0.5 * h, 0);
+        const sph::Size surface_count = kutta_surface.size();
+        sph::Vec3 surface_centroid;
+        for (sph::Size i = 0; i < surface_count; ++i) {
+            surface_centroid += kutta_surface[i];
+        }
+        surface_centroid =
+            surface_centroid *
+            (sph::Real(1) / static_cast<sph::Real>(surface_count));
+        sph::Size leading_index = 0;
+        for (sph::Size i = 1; i < surface_count; ++i) {
+            if (kutta_surface[i].x < kutta_surface[leading_index].x) {
+                leading_index = i;
+            }
+        }
+        const sph::Vec3 leading = kutta_surface[leading_index];
+        const sph::Vec3 chord_vector = te - leading;
+        const sph::Real chord_length = sph::norm(chord_vector);
+        const sph::Vec3 chord_unit =
+            chord_length > sph::Real(1e-12)
+                ? chord_vector * (sph::Real(1) / chord_length)
+                : sph::Vec3(1, 0, 0);
         sph::backend::HostBuffer<Backend, sph::Vec3> position(
             scene.particles.position, false);
         sph::backend::HostBuffer<Backend, sph::Index> material(
@@ -834,16 +853,31 @@ int main(int argc, char** argv) {
         sph::Real lower_distance = sph::Real(1e30);
         for (sph::Size i = 0; i < scene.particles.local_count; ++i) {
             if (material[i] != sph::material_fluid) continue;
-            const sph::Real du = sph::norm(position[i] - upper_target);
-            const sph::Real dl = sph::norm(position[i] - lower_target);
-            if (du < upper_distance) {
-                upper_distance = du;
+            const sph::Vec3 delta = position[i] - te;
+            if (std::fabs(sph::dot(delta, chord_unit)) >
+                sph::Real(2) * h) {
+                continue;
+            }
+            const sph::Real side =
+                chord_vector.x * delta.y - chord_vector.y * delta.x;
+            const sph::Real distance = sph::norm(delta);
+            if (side > sph::Real(0) && distance < upper_distance) {
+                upper_distance = distance;
                 upper = static_cast<sph::Index>(i);
             }
-            if (dl < lower_distance) {
-                lower_distance = dl;
+            if (side < sph::Real(0) && distance < lower_distance) {
+                lower_distance = distance;
                 lower = static_cast<sph::Index>(i);
             }
+        }
+        if (env_int("SPH_KUTTA_DEBUG", 0) != 0) {
+            std::cerr << "kutta te=(" << te.x << "," << te.y
+                      << ") upper=" << upper << " y="
+                      << (upper >= 0 ? position[upper].y : sph::Real(0))
+                      << " d=" << upper_distance << " lower=" << lower
+                      << " y="
+                      << (lower >= 0 ? position[lower].y : sph::Real(0))
+                      << " d=" << lower_distance << "\n";
         }
         if (upper >= 0 && lower >= 0 && upper != lower) {
             const sph::Size count = kutta_surface.size();
