@@ -30,12 +30,14 @@ struct PressureProjectionResult {
     Real pressure_max;
     Vec3 body_force;
     Vec3 body_moment;
+    Real circulation;
 
     PressureProjectionResult()
         : iterations(0), residual_norm(Real(0)), converged(false),
           max_density_error(Real(0)), max_divergence_before(Real(0)),
           max_divergence_after(Real(0)), pressure_min(Real(0)),
-          pressure_max(Real(0)), body_force(), body_moment() {}
+          pressure_max(Real(0)), body_force(), body_moment(),
+          circulation(Real(0)) {}
 };
 
 // Density-invariance pressure projection.  The SPH pressure Laplacian is
@@ -51,12 +53,19 @@ PressureProjectionResult implicit_pressure_projection(
         linalg::PreconditionerKind preconditioner =
             linalg::PreconditionerKind::IluZero,
         const linalg::SolverOptions& options = linalg::SolverOptions(),
-        Real relaxation = Real(1)) {
+        Real relaxation = Real(1), Index kutta_upper = Index(-1),
+        Index kutta_lower = Index(-1),
+        const std::vector<Vec3>* kutta_mode = nullptr) {
     PressureProjectionResult result;
     const Size n = particles.local_count;
     if (n == 0 || !(dt > Real(0)) || !(rho0 > Real(0))) return result;
     if (!(relaxation > Real(0))) relaxation = Real(1);
     if (relaxation > Real(1)) relaxation = Real(1);
+    const bool kutta = kutta_upper >= 0 && kutta_lower >= 0 &&
+        static_cast<Size>(kutta_upper) < n &&
+        static_cast<Size>(kutta_lower) < n &&
+        kutta_upper != kutta_lower && kutta_mode != nullptr &&
+        kutta_mode->size() == n;
 
     neighbor::HostCellList host_cells(cells);
     typename ParticleSet<Backend>::Vec3View position_view = particles.position;
@@ -89,6 +98,7 @@ PressureProjectionResult implicit_pressure_projection(
     linalg::SparseMatrixBuilder builder(static_cast<Index>(n),
                                        static_cast<Index>(n));
     std::vector<Real> rhs(n, Real(0));
+    std::vector<Real> kutta_column(n, Real(0));
     std::vector<bool> active(n, false);
     for (Size i = 0; i < n; ++i) {
         if (material[i] == material_boundary) {
@@ -231,12 +241,19 @@ PressureProjectionResult incompressible_pressure_projection(
         linalg::PreconditionerKind preconditioner =
             linalg::PreconditionerKind::IluZero,
         const linalg::SolverOptions& options = linalg::SolverOptions(),
-        Real relaxation = Real(1)) {
+        Real relaxation = Real(1), Index kutta_upper = Index(-1),
+        Index kutta_lower = Index(-1),
+        const std::vector<Vec3>* kutta_mode = nullptr) {
     PressureProjectionResult result;
     const Size n = particles.local_count;
     if (n == 0 || !(dt > Real(0)) || !(rho0 > Real(0))) return result;
     if (!(relaxation > Real(0))) relaxation = Real(1);
     if (relaxation > Real(1)) relaxation = Real(1);
+    const bool kutta = kutta_upper >= 0 && kutta_lower >= 0 &&
+        static_cast<Size>(kutta_upper) < n &&
+        static_cast<Size>(kutta_lower) < n &&
+        kutta_upper != kutta_lower && kutta_mode != nullptr &&
+        kutta_mode->size() == n;
 
     neighbor::HostCellList host_cells(cells);
     typename ParticleSet<Backend>::Vec3View position_view = particles.position;
@@ -313,10 +330,26 @@ PressureProjectionResult incompressible_pressure_projection(
         }
         return value;
     };
+    auto divergence_mode = [&](Size i) {
+        Real value = Real(0);
+        const Vec3 pi = position[i];
+        const Vec3 mi = (*kutta_mode)[i];
+        host_cells.for_neighbors(i, pi, [&](Index jindex) {
+            const Size j = static_cast<Size>(jindex);
+            if (j == i || j >= n) return;
+            const Vec3 r = domain.minimum_image(pi - position[j]);
+            const Real rn = norm(r);
+            if (rn <= Real(1e-12) || rn >= support) return;
+            const Vec3 grad = kernel.gradient(r);
+            value += volume[j] * dot((*kutta_mode)[j] - mi, grad);
+        });
+        return value;
+    };
 
     linalg::SparseMatrixBuilder builder(static_cast<Index>(n),
                                        static_cast<Index>(n));
     std::vector<Real> rhs(n, Real(0));
+    std::vector<Real> kutta_column(n, Real(0));
     std::vector<bool> active(n, false);
     bool has_fluid_dirichlet = false;
 
@@ -389,6 +422,7 @@ PressureProjectionResult incompressible_pressure_projection(
                     diagonal + Real(1e-10) * diagonal);
         rhs[i] = -(rho0 / dt) * div;
         active[i] = true;
+        if (kutta) kutta_column[i] = -(rho0 / dt) * divergence_mode(i);
     }
 
     for (Size i = 0; i < n; ++i) {
@@ -422,6 +456,38 @@ PressureProjectionResult incompressible_pressure_projection(
     result.iterations = solved.iterations;
     result.residual_norm = solved.residual_norm;
     result.converged = solved.converged;
+
+    Real kutta_strength = Real(0);
+    if (kutta) {
+        std::vector<Real> mode_rhs = kutta_column;
+        if (!has_fluid_dirichlet && active_count > 0) {
+            Real mode_mean = Real(0);
+            for (Size i = 0; i < n; ++i) {
+                if (active[i]) mode_mean += mode_rhs[i];
+            }
+            mode_mean /= static_cast<Real>(active_count);
+            for (Size i = 0; i < n; ++i) {
+                if (active[i]) mode_rhs[i] -= mode_mean;
+            }
+        }
+        std::vector<Real> mode_pressure;
+        const linalg::SolverResult mode_solved = linalg::solve_sparse(
+            matrix, mode_rhs, mode_pressure, solver_kind, preconditioner,
+            options);
+        if (mode_solved.converged) {
+            const Real denominator =
+                mode_pressure[kutta_upper] - mode_pressure[kutta_lower];
+            const Real numerator =
+                solved_pressure[kutta_upper] - solved_pressure[kutta_lower];
+            if (std::fabs(denominator) > Real(1e-30)) {
+                kutta_strength = -numerator / denominator;
+                for (Size i = 0; i < n; ++i) {
+                    solved_pressure[i] += kutta_strength * mode_pressure[i];
+                }
+            }
+        }
+        result.circulation = kutta_strength;
+    }
 
     if (!has_fluid_dirichlet && active_count > 0) {
         Real pressure_mean = Real(0);
@@ -486,8 +552,10 @@ PressureProjectionResult incompressible_pressure_projection(
             }
         }
         const Vec3 old_velocity = velocity[i];
-        const Vec3 new_velocity =
+        Vec3 new_velocity =
             old_velocity - pressure_gradient * (relaxation * dt / rho0);
+        if (kutta) new_velocity +=
+            (*kutta_mode)[i] * kutta_strength;
         if (correct_positions) {
             position[i] += (new_velocity - old_velocity) * dt;
         }

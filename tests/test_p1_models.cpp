@@ -350,6 +350,30 @@ void test_incompressible_projection() {
           "incompressible projection preserves the zero mean velocity");
     check(energy < Real(0.5) * static_cast<Real>(particles.size()),
           "incompressible projection removes divergent kinetic energy");
+
+    std::vector<sph::Vec3> mode(particles.size());
+    for (int j = 0; j < side; ++j) {
+        for (int i = 0; i < side; ++i) {
+            const sph::Size index = static_cast<sph::Size>(j * side + i);
+            const Real rx = particles.position[index].x - Real(0.4);
+            const Real ry = particles.position[index].y - Real(0.4);
+            const Real r2 = rx * rx + ry * ry + Real(1e-8);
+            mode[index] = Vec3(-ry / (Real(2) * pi * r2),
+                               rx / (Real(2) * pi * r2), Real(0));
+        }
+    }
+    const sph::Index upper = static_cast<sph::Index>(10 * side + 8);
+    const sph::Index lower = static_cast<sph::Index>(6 * side + 8);
+    const sph::physics::PressureProjectionResult kutta =
+        sph::physics::incompressible_pressure_projection(
+            particles, cells, domain, h, 2, Real(1), Real(1e-3),
+            sph::boundary::BoundaryConditions(), false,
+            sph::linalg::SolverKind::ConjugateGradient,
+            sph::linalg::PreconditionerKind::Jacobi,
+            sph::linalg::SolverOptions(), Real(1), upper, lower, &mode);
+    check(kutta.converged, "Kutta pressure projection solve converged");
+    check(std::isfinite(kutta.circulation),
+          "Kutta circulation unknown is finite");
 }
 void test_grid_incompressible_projection() {
     const Real length = Real(0.8);

@@ -95,6 +95,10 @@ public:
         bool implicit_pressure;
         bool incompressible_projection;
         Real projection_relaxation;
+        bool kutta_mode_constraint;
+        Index kutta_upper;
+        Index kutta_lower;
+        std::vector<Vec3> kutta_mode;
         Real xsph_strength;
         Real particle_shifting;
         bool grid_projection;
@@ -135,7 +139,11 @@ public:
               dg_filter_strength(Real(0.5)), dg_cells_x(8), dg_cells_y(8),
               dg_velocity(), implicit_pressure(false),
               incompressible_projection(false),
-              projection_relaxation(Real(1)), xsph_strength(Real(0)),
+              projection_relaxation(Real(1)),
+              kutta_mode_constraint(false),
+              kutta_upper(Index(-1)),
+              kutta_lower(Index(-1)),
+              kutta_mode(), xsph_strength(Real(0)),
               particle_shifting(Real(0)), grid_projection(false),
               projection_grid_spacing(Real(0)), projection_force_center(),
               projection_force_radius(Real(0)),
@@ -217,7 +225,13 @@ public:
                       params_.implicit_pressure_solver,
                       params_.implicit_pressure_preconditioner,
                       params_.implicit_pressure_options,
-                      params_.projection_relaxation);
+                      params_.projection_relaxation,
+                      params_.kutta_mode_constraint
+                          ? params_.kutta_upper : Index(-1),
+                      params_.kutta_mode_constraint
+                          ? params_.kutta_lower : Index(-1),
+                      params_.kutta_mode_constraint
+                          ? &params_.kutta_mode : nullptr);
         last_projection_ = projection;
         if (!projection.converged) {
             throw std::runtime_error(

@@ -491,6 +491,8 @@ int main(int argc, char** argv) {
     const sph::Real alpha = env_real("SPH_ALPHA", sph::Real(0.05));
     const sph::Real viscosity = env_real("SPH_VISCOSITY", sph::Real(0.001));
     const bool kutta_sph = env_int("SPH_KUTTA_SPH", 0) != 0;
+    const bool kutta_pressure =
+        env_int("SPH_KUTTA_PRESSURE", 0) != 0;
     const sph::Real kutta_relax =
         env_real("SPH_KUTTA_RELAX", sph::Real(0.05));
     const sph::Real gravity_x =
@@ -516,7 +518,7 @@ int main(int argc, char** argv) {
                            sph::Real(0), sph::Real(0));
 
     std::vector<sph::Vec3> kutta_surface;
-    if (naca && kutta_sph) {
+    if (naca && (kutta_sph || kutta_pressure)) {
         kutta_surface = sph::preprocess::naca0012_surface(80, chord);
         const sph::Real c = std::cos(-angle);
         const sph::Real s = std::sin(-angle);
@@ -565,6 +567,64 @@ int main(int argc, char** argv) {
     std::istringstream input(config_text.str());
     const sph::io::Config cfg = sph::io::Config::parse(input);
     auto scene = sph::sim::make_scene<Backend>(cfg);
+    if (naca && kutta_pressure && kutta_surface.size() >= 8) {
+        sph::Size trailing = 0;
+        for (sph::Size i = 1; i < kutta_surface.size(); ++i) {
+            if (kutta_surface[i].x > kutta_surface[trailing].x) trailing = i;
+        }
+        const sph::Vec3 te = kutta_surface[trailing];
+        const sph::Vec3 upper_target = te + sph::Vec3(0, 0.5 * h, 0);
+        const sph::Vec3 lower_target = te - sph::Vec3(0, 0.5 * h, 0);
+        sph::backend::HostBuffer<Backend, sph::Vec3> position(
+            scene.particles.position, false);
+        sph::backend::HostBuffer<Backend, sph::Index> material(
+            scene.particles.material, false);
+        sph::Index upper = sph::Index(-1);
+        sph::Index lower = sph::Index(-1);
+        sph::Real upper_distance = sph::Real(1e30);
+        sph::Real lower_distance = sph::Real(1e30);
+        for (sph::Size i = 0; i < scene.particles.local_count; ++i) {
+            if (material[i] != sph::material_fluid) continue;
+            const sph::Real du = sph::norm(position[i] - upper_target);
+            const sph::Real dl = sph::norm(position[i] - lower_target);
+            if (du < upper_distance) {
+                upper_distance = du;
+                upper = static_cast<sph::Index>(i);
+            }
+            if (dl < lower_distance) {
+                lower_distance = dl;
+                lower = static_cast<sph::Index>(i);
+            }
+        }
+        if (upper >= 0 && lower >= 0 && upper != lower) {
+            const sph::Size count = kutta_surface.size();
+            std::vector<sph::Vec3> vortices(count);
+            for (sph::Size i = 0; i < count; ++i) {
+                vortices[i] =
+                    (kutta_surface[i] + kutta_surface[(i + 1) % count]) *
+                    sph::Real(0.5);
+            }
+            std::vector<sph::Vec3> mode(scene.particles.local_count);
+            const sph::Real two_pi = sph::Real(6.283185307179586);
+            for (sph::Size k = 0; k < mode.size(); ++k) {
+                sph::Vec3 value;
+                for (sph::Size j = 0; j < count; ++j) {
+                    const sph::Real rx = position[k].x - vortices[j].x;
+                    const sph::Real ry = position[k].y - vortices[j].y;
+                    const sph::Real r2 =
+                        rx * rx + ry * ry + sph::Real(1e-12);
+                    value.x -= ry / (two_pi * r2);
+                    value.y += rx / (two_pi * r2);
+                }
+                mode[k] = value;
+            }
+            scene.params.kutta_mode_constraint = true;
+            scene.params.kutta_upper = upper;
+            scene.params.kutta_lower = lower;
+            scene.params.kutta_mode = mode;
+        }
+    }
+
     scene.params.kinematic_viscosity = viscosity;
     scene.params.incompressible_projection = true;
     scene.params.grid_projection =
