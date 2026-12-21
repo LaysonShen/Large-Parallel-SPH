@@ -590,7 +590,7 @@ sph::Real measure_bound_vorticity(
         sph::ParticleSet<Backend>& particles,
         const sph::neighbor::CellList<Backend>& cells,
         const std::vector<sph::Vec3>& surface, sph::Real offset,
-        sph::Real h) {
+        sph::Real h, sph::Real downstream_margin) {
     if (surface.size() < 8) return sph::Real(0);
     sph::neighbor::HostCellList host_cells(cells);
     sph::backend::HostBuffer<Backend, sph::Vec3> position(
@@ -607,6 +607,10 @@ sph::Real measure_bound_vorticity(
     const sph::Real support = kernel.support_radius();
     const sph::Real rho_floor = sph::Real(1e-6);
     const sph::Real offset2 = offset * offset;
+    sph::Real surface_max_x = surface[0].x;
+    for (sph::Size k = 1; k < surface.size(); ++k) {
+        if (surface[k].x > surface_max_x) surface_max_x = surface[k].x;
+    }
     const sph::Size n = particles.local_count;
     sph::Real total = sph::Real(0);
     for (sph::Size i = 0; i < n; ++i) {
@@ -618,6 +622,10 @@ sph::Real measure_bound_vorticity(
             if (d2 < distance2) distance2 = d2;
         }
         if (distance2 > offset2) continue;
+        if (downstream_margin > sph::Real(0) &&
+            pi.x > surface_max_x - downstream_margin) {
+            continue;
+        }
         const sph::Vec3 vi = velocity[i];
         sph::Real vorticity = sph::Real(0);
         host_cells.for_neighbors(i, pi, [&](sph::Index jindex) {
@@ -1156,7 +1164,8 @@ int main(int argc, char** argv) {
             env_real("SPH_VORTICITY_OFFSET", sph::Real(4)) * h;
         circulation_vorticity = measure_bound_vorticity(
             solver.particles(), solver.cells(), kutta_surface,
-            vorticity_offset, h);
+            vorticity_offset, h,
+            env_real("SPH_VORTICITY_XMARGIN", sph::Real(0)));
     }
 
     const sph::Real cd_mean = samples > 0 ? cd_sum / samples : sph::Real(0);
