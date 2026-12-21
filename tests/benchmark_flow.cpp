@@ -96,7 +96,7 @@ int run_grid_benchmark() {
             bool solid = false;
             if (naca) {
                 const sph::Vec3 local = rotate(
-                    sph::Vec3(x, y, 0) - sph::Vec3(0.5, 0, 0), angle);
+                    sph::Vec3(x, y, 0) - sph::Vec3(0.5, 0, 0), -angle);
                 if (local.x >= 0 && local.x <= chord) {
                     const sph::Real thickness =
                         sph::preprocess::naca4_thickness(local.x / chord, 0.12) * chord;
@@ -114,7 +114,7 @@ int run_grid_benchmark() {
     if (naca) {
         surface = sph::preprocess::naca0012_surface(80, chord);
         for (sph::Size i = 0; i < surface.size(); ++i) {
-            surface[i] = rotate(surface[i], -angle) + sph::Vec3(0.5, 0, 0);
+            surface[i] = rotate(surface[i], angle) + sph::Vec3(0.5, 0, 0);
         }
     } else {
         for (int k = 0; k < 64; ++k) {
@@ -492,6 +492,8 @@ int main(int argc, char** argv) {
     scene.params.projection_force_center = center;
     scene.params.projection_force_radius = region_radius;
     scene.params.xsph_strength = xsph;
+    scene.params.density_diffusion =
+        env_real("SPH_DENSITY_DIFFUSION", 0);
     scene.params.implicit_pressure_preconditioner =
         sph::linalg::PreconditionerKind::Jacobi;
     scene.params.implicit_pressure_options.relative_tolerance = sph::Real(1e-8);
