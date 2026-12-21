@@ -467,9 +467,17 @@ void apply_kutta_vortex_sheet(sph::ParticleSet<Backend>& particles,
         for (sph::Size j = 0; j < count; ++j) {
             const sph::Real rx = position[k].x - vortices[j].x;
             const sph::Real ry = position[k].y - vortices[j].y;
-            const sph::Real r2 = rx * rx + ry * ry + sph::Real(1e-12);
+            const sph::Real core = sph::Real(0.25) * h;
+            const sph::Real r2 = rx * rx + ry * ry + core * core;
             correction.x -= strengths[j] * ry / (two_pi * r2);
             correction.y += strengths[j] * rx / (two_pi * r2);
+        }
+        const sph::Real local_speed = sph::norm(velocity[k]);
+        const sph::Real limit =
+            sph::Real(0.5) * std::max(local_speed, sph::Real(1));
+        const sph::Real correction_norm = sph::norm(correction);
+        if (correction_norm > limit) {
+            correction = correction * (limit / correction_norm);
         }
         velocity[k] += correction * relaxation;
     }
