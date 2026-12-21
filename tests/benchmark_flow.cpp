@@ -485,7 +485,8 @@ int main(int argc, char** argv) {
     auto scene = sph::sim::make_scene<Backend>(cfg);
     scene.params.kinematic_viscosity = viscosity;
     scene.params.incompressible_projection = true;
-    scene.params.grid_projection = true;
+    scene.params.grid_projection =
+        env_int("SPH_GRID_PROJECTION", 0) != 0;
     scene.params.projection_grid_spacing = grid_spacing;
     scene.params.projection_relaxation = sph::Real(1);
     scene.params.projection_force_center = center;
