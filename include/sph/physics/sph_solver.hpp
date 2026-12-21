@@ -1078,6 +1078,11 @@ private:
         if (!(strength > Real(0))) return;
         const Size n = particles_.local_count;
         if (n == 0) return;
+        if (smoothing_length_.size() != particles_.count) {
+            Backend::resize(smoothing_length_, particles_.count);
+            Backend::fill(smoothing_length_, params_.h);
+        }
+        const RealView smoothing = smoothing_length_;
         if (velocity_delta_.size() != particles_.count) {
             Backend::resize(velocity_delta_, particles_.count);
         }
@@ -1089,7 +1094,6 @@ private:
         const Vec3View delta = velocity_delta_;
         const neighbor::CellList<Backend> cells = cells_;
         const Domain domain = domain_;
-        const Real h = params_.h;
         const Real rho_floor = params_.rho0 * Real(1e-6);
         const int dimension = params_.dimension;
 
@@ -1098,7 +1102,7 @@ private:
                 delta(i) = Vec3();
                 return;
             }
-            const math::CubicSpline kernel(h, dimension);
+            const math::CubicSpline kernel_i(smoothing(i), dimension);
             const Vec3 pi = pos(i);
             const Vec3 vi = vel(i);
             Vec3 value;
@@ -1107,9 +1111,14 @@ private:
                 if (jj == i || jj >= n) return;
                 const Vec3 r = domain.minimum_image(pi - pos(jj));
                 const Real rn = norm(r);
-                if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
+                const math::CubicSpline kernel_ij(
+                    Real(0.5) * (smoothing(i) + smoothing(jj)),
+                    dimension);
+                if (rn <= Real(1e-12) ||
+                    rn >= kernel_ij.support_radius()) return;
                 const Real rhoj = density(jj) > rho_floor ? density(jj) : rho_floor;
-                value += (vel(jj) - vi) * ((mass(jj) / rhoj) * kernel.value(rn));
+                value += (vel(jj) - vi) *
+                    ((mass(jj) / rhoj) * kernel_ij.value(rn));
             });
             delta(i) = value;
         });
@@ -1125,6 +1134,11 @@ private:
         if (!(strength > Real(0))) return;
         const Size n = particles_.local_count;
         if (n == 0) return;
+        if (smoothing_length_.size() != particles_.count) {
+            Backend::resize(smoothing_length_, particles_.count);
+            Backend::fill(smoothing_length_, params_.h);
+        }
+        const RealView smoothing = smoothing_length_;
         if (position_delta_.size() != particles_.count) {
             Backend::resize(position_delta_, particles_.count);
         }
@@ -1135,7 +1149,6 @@ private:
         const Vec3View delta = position_delta_;
         const neighbor::CellList<Backend> cells = cells_;
         const Domain domain = domain_;
-        const Real h = params_.h;
         const Real rho_floor = params_.rho0 * Real(1e-6);
         const int dimension = params_.dimension;
 
@@ -1144,7 +1157,7 @@ private:
                 delta(i) = Vec3();
                 return;
             }
-            const math::CubicSpline kernel(h, dimension);
+            const math::CubicSpline kernel_i(smoothing(i), dimension);
             const Vec3 pi = pos(i);
             Vec3 gradient;
             cells.for_neighbors(i, pi, [&](Index j) {
@@ -1152,12 +1165,16 @@ private:
                 if (jj == i || jj >= n) return;
                 const Vec3 r = domain.minimum_image(pi - pos(jj));
                 const Real rn = norm(r);
-                if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
+                const math::CubicSpline kernel_ij(
+                    Real(0.5) * (smoothing(i) + smoothing(jj)),
+                    dimension);
+                if (rn <= Real(1e-12) ||
+                    rn >= kernel_ij.support_radius()) return;
                 const Real rhoj = density(jj) > rho_floor ? density(jj) : rho_floor;
-                gradient += kernel.gradient(r) * (mass(jj) / rhoj);
+                gradient += kernel_ij.gradient(r) * (mass(jj) / rhoj);
             });
-            Vec3 shift = gradient * (-strength * h * h);
-            const Real limit = Real(0.1) * h;
+            Vec3 shift = gradient * (-strength * smoothing(i) * smoothing(i));
+            const Real limit = Real(0.1) * smoothing(i);
             const Real length = norm(shift);
             if (length > limit) shift *= limit / length;
             delta(i) = shift;
