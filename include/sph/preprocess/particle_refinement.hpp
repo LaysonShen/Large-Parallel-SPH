@@ -12,7 +12,7 @@ namespace preprocess {
 // Splits refined particles into 2^dimension children.  The parent mass is
 // divided evenly, so the refinement is mass conserving.  h and child_h are
 // the smoothing lengths recorded for parents and children respectively.
-// The predicate receives (position, material) and runs on the host.
+// The predicate receives (position, material, index) and runs on the host.
 template <class Backend, class Refine>
 std::vector<Real> refine_particles(ParticleSet<Backend>& particles,
                                    Refine refine, int dimension,
@@ -64,7 +64,7 @@ std::vector<Real> refine_particles(ParticleSet<Backend>& particles,
 
         for (Size i = 0; i < n; ++i) {
             const Vec3 p = src_position[i];
-            if (!refine(p, src_material[i])) {
+            if (!refine(p, src_material[i], i)) {
                 position.push_back(p);
                 velocity.push_back(src_velocity[i]);
                 acceleration.push_back(src_acceleration[i]);

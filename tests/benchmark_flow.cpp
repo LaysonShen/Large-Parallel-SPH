@@ -486,23 +486,52 @@ int main(int argc, char** argv) {
     const char* scene_env = std::getenv("SPH_SCENE");
     const std::string scene_name = scene_env ? scene_env : "cylinder";
     const bool naca = scene_name == "naca0012";
-    const sph::Real spacing = env_real("SPH_SPACING", sph::Real(0.025));
+    const sph::UnitSystem units =
+        sph::parse_unit_system(env_text("SPH_UNITS", "si"));
+    const sph::ReferenceScales scales(sph::Real(1), sph::Real(1), sph::Real(1));
+    auto input_length = [&](const char* name, sph::Real fallback) {
+        return scales.nondimensional_length(
+            sph::to_si_length(env_real(name, fallback), units));
+    };
+    auto input_viscosity = [&](const char* name, sph::Real fallback) {
+        return scales.nondimensional_kinematic_viscosity(
+            sph::to_si_kinematic_viscosity(env_real(name, fallback), units));
+    };
+    auto input_acceleration = [&](const char* name, sph::Real fallback) {
+        return scales.nondimensional_acceleration(
+            sph::to_si_acceleration(env_real(name, fallback), units));
+    };
+    const sph::Real unit_length =
+        scales.nondimensional_length(sph::to_si_length(sph::Real(1), units));
+    const sph::Real freestream =
+        scales.nondimensional_velocity(sph::to_si_velocity(sph::Real(1), units));
+    const sph::Real spacing = input_length("SPH_SPACING", sph::Real(0.025));
     const sph::Real h = sph::Real(2) * spacing;
-    const sph::Real grid_spacing = env_real("SPH_GRID", spacing);
+    const sph::Real grid_spacing = scales.nondimensional_length(
+        sph::to_si_length(
+            env_real("SPH_GRID", env_real("SPH_SPACING", sph::Real(0.025))),
+            units));
     const sph::Real dt = env_real("SPH_DT", sph::Real(1e-2));
     const int steps = env_int("SPH_STEPS", 300);
     const int warmup = env_int("SPH_WARMUP", 100);
     const sph::Real xsph = env_real("SPH_XSPH", sph::Real(0.05));
     const sph::Real alpha = env_real("SPH_ALPHA", sph::Real(0.05));
-    const sph::Real viscosity = env_real("SPH_VISCOSITY", sph::Real(0.001));
+    const sph::Real viscosity =
+        input_viscosity("SPH_VISCOSITY", sph::Real(0.001));
     const bool kutta_sph = env_int("SPH_KUTTA_SPH", 0) != 0;
     const bool kutta_pressure =
         env_int("SPH_KUTTA_PRESSURE", 0) != 0;
     const bool refine = env_int("SPH_REFINE", 0) != 0;
+    const bool adapt = env_int("SPH_ADAPT", 0) != 0;
+    const std::string adapt_variable =
+        env_text("SPH_ADAPT_VAR", "mach");
+    const sph::Real adapt_threshold =
+        env_real("SPH_ADAPT_THRESHOLD", sph::Real(0.05));
+    const int adapt_step = env_int("SPH_ADAPT_STEP", 50);
     const sph::Real kutta_relax =
         env_real("SPH_KUTTA_RELAX", sph::Real(0.05));
-    const sph::Real gravity_x =
-        env_real("SPH_GRAVITY", naca ? sph::Real(0.02) : sph::Real(0.05));
+    const sph::Real gravity_x = input_acceleration(
+        "SPH_GRAVITY", naca ? sph::Real(0.02) : sph::Real(0.05));
     const sph::Real perturbation = env_real("SPH_PERTURB", sph::Real(0.01));
     const int print_interval = env_int("SPH_PRINT_INTERVAL", 0);
     const bool gate = env_int("SPH_GATE", 0) != 0;
@@ -512,16 +541,20 @@ int main(int argc, char** argv) {
         env_real("SPH_CL_REF", naca ? sph::Real(0) : sph::Real(0));
     const sph::Real st_reference =
         env_real("SPH_ST_REF", naca ? sph::Real(0) : sph::Real(0.165));
-    const sph::Real half_height = env_real("SPH_HALF_HEIGHT", sph::Real(0.5));
-    const sph::Real domain_max_x =
-        env_real("SPH_DOMAIN_MAX_X", naca ? sph::Real(2.0) : sph::Real(1.6));
-    const sph::Real chord = env_real("SPH_CHORD", sph::Real(0.5));
+    const sph::Real half_height =
+        input_length("SPH_HALF_HEIGHT", sph::Real(0.5));
+    const sph::Real domain_max_x = input_length(
+        "SPH_DOMAIN_MAX_X", naca ? sph::Real(2.0) : sph::Real(1.6));
+    const sph::Real chord = input_length("SPH_CHORD", sph::Real(0.5));
     const sph::Real angle_degrees = env_real("SPH_ANGLE", sph::Real(5));
     const sph::Real angle = angle_degrees * 3.14159265358979323846 / 180.0;
-    const sph::Real reference_length = naca ? chord : sph::Real(0.1);
-    const sph::Real region_radius = naca ? sph::Real(0.4) : sph::Real(0.12);
-    const sph::Vec3 center(naca ? sph::Real(0.75) : sph::Real(0.4),
-                           sph::Real(0), sph::Real(0));
+    const sph::Real reference_length =
+        naca ? chord : sph::Real(0.1) * unit_length;
+    const sph::Real region_radius =
+        (naca ? sph::Real(0.4) : sph::Real(0.12)) * unit_length;
+    const sph::Vec3 center(
+        (naca ? sph::Real(0.75) : sph::Real(0.4)) * unit_length,
+        sph::Real(0), sph::Real(0));
 
     std::vector<sph::Vec3> kutta_surface;
     if (naca && (kutta_sph || kutta_pressure || refine)) {
@@ -573,14 +606,21 @@ int main(int argc, char** argv) {
     std::istringstream input(config_text.str());
     const sph::io::Config cfg = sph::io::Config::parse(input);
     auto scene = sph::sim::make_scene<Backend>(cfg);
+    if (std::fabs(freestream - sph::Real(1)) > sph::Real(1e-14)) {
+        sph::backend::HostBuffer<Backend, sph::Vec3> velocity(
+            scene.particles.velocity, true);
+        for (sph::Size i = 0; i < scene.particles.local_count; ++i) {
+            velocity[i] = velocity[i] * freestream;
+        }
+    }
     std::vector<sph::Real> refinement_smoothing;
     if (naca && refine && !kutta_surface.empty()) {
         const sph::Real radius =
-            env_real("SPH_REFINE_RADIUS", sph::Real(0.12));
+            input_length("SPH_REFINE_RADIUS", sph::Real(0.12));
         const sph::Real child_offset = sph::Real(0.25) * spacing;
         refinement_smoothing = sph::preprocess::refine_particles(
             scene.particles,
-            [&](const sph::Vec3& p, sph::Index material) {
+            [&](const sph::Vec3& p, sph::Index material, sph::Size) {
                 if (material != sph::material_fluid &&
                     material != sph::material_boundary) {
                     return false;
@@ -694,12 +734,12 @@ int main(int argc, char** argv) {
     sph::boundary::BoundaryConditions boundaries;
     if (naca) {
         boundaries.x_min = sph::boundary::FaceBoundary::inlet(
-            sph::Vec3(sph::Real(1), sph::Real(0), sph::Real(0)));
+            sph::Vec3(freestream, sph::Real(0), sph::Real(0)));
         boundaries.x_max = sph::boundary::FaceBoundary::outlet();
         boundaries.y_min = sph::boundary::FaceBoundary::far_field(
-            sph::Vec3(sph::Real(1), sph::Real(0), sph::Real(0)));
+            sph::Vec3(freestream, sph::Real(0), sph::Real(0)));
         boundaries.y_max = sph::boundary::FaceBoundary::far_field(
-            sph::Vec3(sph::Real(1), sph::Real(0), sph::Real(0)));
+            sph::Vec3(freestream, sph::Real(0), sph::Real(0)));
     } else {
         boundaries.x_min = sph::boundary::FaceBoundary::wall();
         boundaries.x_max = sph::boundary::FaceBoundary::wall();
@@ -793,6 +833,27 @@ int main(int argc, char** argv) {
                 termination.sub_reached(step_error)) {
                 break;
             }
+        }
+
+        if (adapt && step + 1 == adapt_step) {
+            sph::preprocess::RefinementCriterion criterion;
+            criterion.enabled = true;
+            criterion.variable =
+                sph::preprocess::parse_refinement_variable(adapt_variable);
+            criterion.threshold = adapt_threshold;
+            std::vector<bool> flags = sph::preprocess::refinement_flags(
+                solver.particles(), criterion, scene.params.c0);
+            const std::vector<sph::Real> hs =
+                sph::preprocess::refine_particles(
+                    solver.particles(),
+                    [&](const sph::Vec3&, sph::Index, sph::Size i) {
+                        return flags[i];
+                    },
+                    2, sph::Real(0.25) * h, h, sph::Real(0.5) * h);
+            solver.set_smoothing_length(hs);
+            solver.cells().build(solver.particles().position,
+                                 solver.particles().count,
+                                 solver.domain(), sph::Real(2) * h);
         }
 
         sph::backend::HostBuffer<Backend, sph::Vec3> velocity(
@@ -984,7 +1045,9 @@ int main(int argc, char** argv) {
                   (cl_reference == sph::Real(0) || cl_error <= sph::Real(0.03)) &&
                   (st_reference == sph::Real(0) || st_error <= sph::Real(0.03)));
 
-    std::cout << "{\"cd_mean\":" << cd_mean
+    std::cout << "{\"units\":\"" << sph::unit_system_name(units)
+              << "\",\"freestream\":" << freestream
+              << ",\"cd_mean\":" << cd_mean
               << ",\"cl_mean\":" << cl_mean
               << ",\"cl_rms\":" << cl_rms
               << ",\"cm_mean\":" << cm_mean

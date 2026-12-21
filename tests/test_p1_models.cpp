@@ -300,6 +300,70 @@ void test_pressure_projection() {
     check(finite(particles.velocity[0]) && finite(particles.velocity[1]),
           "pressure projection keeps velocities finite");
 }
+void test_unit_scales() {
+    check(std::fabs(sph::to_si_length(Real(1), sph::UnitSystem::Imperial) -
+                    Real(0.3048)) < Real(1e-12),
+          "imperial length converts feet to metres");
+    check(std::fabs(sph::to_si_density(Real(1), sph::UnitSystem::Imperial) -
+                    Real(515.3788183931963)) < Real(1e-9),
+          "imperial density converts slug/ft^3 to kg/m^3");
+    check(std::fabs(sph::to_si_pressure(Real(1), sph::UnitSystem::Imperial) -
+                    Real(47.88025898033584)) < Real(1e-9),
+          "imperial pressure converts psf to pascals");
+
+    const sph::ReferenceScales scales(Real(2), Real(4), Real(3));
+    check(std::fabs(scales.time() - Real(0.5)) < Real(1e-12),
+          "reference time is L/U");
+    check(std::fabs(scales.pressure() - Real(48)) < Real(1e-12),
+          "reference pressure is rho U^2");
+    check(std::fabs(scales.kinematic_viscosity() - Real(8)) < Real(1e-12),
+          "reference kinematic viscosity is L U");
+    check(std::fabs(scales.acceleration() - Real(8)) < Real(1e-12),
+          "reference acceleration is U^2/L");
+    check(std::fabs(scales.force(2) - Real(96)) < Real(1e-12),
+          "2D force scale is rho U^2 L");
+    check(std::fabs(scales.force(3) - Real(192)) < Real(1e-12),
+          "3D force scale is rho U^2 L^2");
+    const Real dimensional = Real(5);
+    const Real round_trip = scales.dimensional_length(
+        scales.nondimensional_length(dimensional));
+    check(std::fabs(round_trip - dimensional) < Real(1e-12),
+          "reference scaling round-trips");
+}
+void test_refinement_criterion() {
+    sph::ParticleSet<B> particles;
+    particles.resize(4);
+    const Real density[] = {Real(1), Real(1), Real(2), Real(99)};
+    const Real pressure[] = {Real(1), Real(1), Real(3), Real(99)};
+    for (sph::Size i = 0; i < particles.size(); ++i) {
+        particles.density[i] = density[i];
+        particles.pressure[i] = pressure[i];
+        particles.velocity[i] = Vec3(static_cast<Real>(i), 0, 0);
+        particles.material[i] = i == 3 ? sph::material_boundary
+                                      : sph::material_fluid;
+    }
+
+    sph::preprocess::RefinementCriterion criterion;
+    criterion.enabled = true;
+    criterion.threshold = Real(0.3);
+    criterion.variable = sph::preprocess::RefinementVariable::Density;
+    std::vector<bool> flags =
+        sph::preprocess::refinement_flags(particles, criterion, Real(2));
+    check(!flags[0] && !flags[1] && flags[2] && !flags[3],
+          "density refinement flags the outlier fluid particle");
+
+    criterion.variable = sph::preprocess::RefinementVariable::Mach;
+    criterion.threshold = Real(0.75);
+    flags = sph::preprocess::refinement_flags(particles, criterion, Real(2));
+    check(!flags[0] && !flags[1] && flags[2] && !flags[3],
+          "Mach refinement uses |u|/c");
+
+    criterion.variable = sph::preprocess::RefinementVariable::Pressure;
+    criterion.threshold = Real(0.5);
+    flags = sph::preprocess::refinement_flags(particles, criterion, Real(2));
+    check(!flags[0] && !flags[1] && flags[2] && !flags[3],
+          "pressure refinement flags the pressure outlier");
+}
 void test_termination_criteria() {
     sph::time::TerminationCriteria criteria;
     check(!criteria.enabled(), "termination is disabled by default");
@@ -433,7 +497,9 @@ void test_particle_refinement() {
     const std::vector<Real> smoothing =
         sph::preprocess::refine_particles(
             particles,
-            [](const Vec3& p, sph::Index) { return p.x > Real(0.25); },
+            [](const Vec3& p, sph::Index, sph::Size) {
+                return p.x > Real(0.25);
+            },
             2, Real(0.1), Real(0.2), Real(0.1));
     check(particles.size() == 5, "refinement splits one particle into four");
     check(smoothing.size() == 5, "refinement returns one h per particle");
@@ -2811,6 +2877,8 @@ int main() {
     test_force_history();
     test_aerodynamic_metrics();
     test_pressure_projection();
+    test_unit_scales();
+    test_refinement_criterion();
     test_termination_criteria();
     test_particle_relaxation();
     test_continuity_mls_correction();
