@@ -56,6 +56,29 @@ inline TurbulenceModel parse_turbulence_model(const std::string& value) {
     throw std::invalid_argument("unknown turbulence model: " + value);
 }
 
+inline bool is_rans_model(TurbulenceModel model) {
+    return model == TurbulenceModel::SpalartAllmaras ||
+           model == TurbulenceModel::KEpsilon ||
+           model == TurbulenceModel::KOmegaSst;
+}
+
+inline bool is_les_model(TurbulenceModel model) {
+    return model == TurbulenceModel::Smagorinsky ||
+           model == TurbulenceModel::DynamicSmagorinsky ||
+           model == TurbulenceModel::Wale;
+}
+
+inline bool is_hybrid_model(TurbulenceModel model) {
+    return model == TurbulenceModel::Ddes;
+}
+
+// Steady runs use RANS; unsteady runs use the DDES hybrid (URANS/LES limit
+// depending on the local resolution).
+inline TurbulenceModel default_turbulence_model(bool unsteady) {
+    return unsteady ? TurbulenceModel::Ddes
+                    : TurbulenceModel::KOmegaSst;
+}
+
 // Spalart-Allmaras one-equation model.  This slice provides the eddy-viscosity
 // and source-term pieces; the transported nu_tilde field will be attached to
 // ParticleSet in a later step.

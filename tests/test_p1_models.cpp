@@ -300,6 +300,29 @@ void test_pressure_projection() {
     check(finite(particles.velocity[0]) && finite(particles.velocity[1]),
           "pressure projection keeps velocities finite");
 }
+void test_turbulence_regimes() {
+    using sph::turbulence::TurbulenceModel;
+    check(sph::turbulence::is_rans_model(TurbulenceModel::KOmegaSst) &&
+              sph::turbulence::is_rans_model(
+                  TurbulenceModel::SpalartAllmaras) &&
+              !sph::turbulence::is_rans_model(
+                  TurbulenceModel::Smagorinsky),
+          "RANS models are classified");
+    check(sph::turbulence::is_les_model(TurbulenceModel::Smagorinsky) &&
+              sph::turbulence::is_les_model(
+                  TurbulenceModel::DynamicSmagorinsky) &&
+              sph::turbulence::is_les_model(TurbulenceModel::Wale),
+          "LES models are classified");
+    check(sph::turbulence::is_hybrid_model(TurbulenceModel::Ddes) &&
+              !sph::turbulence::is_hybrid_model(TurbulenceModel::KOmegaSst),
+          "DDES is classified as a hybrid model");
+    check(sph::turbulence::default_turbulence_model(false) ==
+              TurbulenceModel::KOmegaSst,
+          "steady runs default to RANS");
+    check(sph::turbulence::default_turbulence_model(true) ==
+              TurbulenceModel::Ddes,
+          "unsteady runs default to DDES");
+}
 void test_unit_scales() {
     check(std::fabs(sph::to_si_length(Real(1), sph::UnitSystem::Imperial) -
                     Real(0.3048)) < Real(1e-12),
@@ -2893,6 +2916,7 @@ int main() {
     test_force_history();
     test_aerodynamic_metrics();
     test_pressure_projection();
+    test_turbulence_regimes();
     test_unit_scales();
     test_refinement_criterion();
     test_termination_criteria();

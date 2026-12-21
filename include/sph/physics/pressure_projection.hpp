@@ -480,7 +480,7 @@ PressureProjectionResult incompressible_pressure_projection(
             const Real numerator =
                 solved_pressure[kutta_upper] - solved_pressure[kutta_lower];
             if (std::fabs(denominator) > Real(1e-30)) {
-                kutta_strength = -numerator / denominator;
+                kutta_strength = -relaxation * numerator / denominator;
                 for (Size i = 0; i < n; ++i) {
                     solved_pressure[i] += kutta_strength * mode_pressure[i];
                 }

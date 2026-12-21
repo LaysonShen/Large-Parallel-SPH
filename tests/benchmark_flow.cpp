@@ -709,6 +709,10 @@ int main(int argc, char** argv) {
         env_real("SPH_TOLERANCE", sph::Real(0));
     scene.params.termination.unsteady =
         env_int("SPH_UNSTEADY", 0) != 0;
+    scene.params.turbulence_model =
+        sph::turbulence::parse_turbulence_model(env_text(
+            "SPH_TURBULENCE",
+            scene.params.termination.unsteady ? "ddes" : "k-omega-sst"));
     scene.params.termination.sub_iterations =
         std::max(1, env_int("SPH_SUB_ITERATIONS", 1));
     scene.params.termination.sub_tolerance =
@@ -1055,6 +1059,10 @@ int main(int argc, char** argv) {
 
     std::cout << "{\"units\":\"" << sph::unit_system_name(units)
               << "\",\"freestream\":" << freestream
+              << ",\"turbulence\":\""
+              << sph::turbulence::turbulence_model_name(
+                     scene.params.turbulence_model)
+              << "\""
               << ",\"cd_mean\":" << cd_mean
               << ",\"cl_mean\":" << cl_mean
               << ",\"cl_rms\":" << cl_rms
