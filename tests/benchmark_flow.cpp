@@ -482,6 +482,47 @@ void apply_kutta_vortex_sheet(sph::ParticleSet<Backend>& particles,
         velocity[k] += correction * relaxation;
     }
 }
+template <class Backend>
+sph::Real measure_circulation(sph::ParticleSet<Backend>& particles,
+                              const sph::Vec3& center, sph::Real radius,
+                              sph::Real h, int samples = 64) {
+    sph::backend::HostBuffer<Backend, sph::Vec3> position(
+        particles.position, false);
+    sph::backend::HostBuffer<Backend, sph::Vec3> velocity(
+        particles.velocity, false);
+    sph::backend::HostBuffer<Backend, sph::Index> material(
+        particles.material, false);
+    const sph::Size n = particles.local_count;
+    const sph::Real support2 = sph::Real(4) * h * h;
+    const sph::Real dtheta =
+        sph::Real(6.283185307179586) / static_cast<sph::Real>(samples);
+    sph::Real circulation = sph::Real(0);
+    for (int k = 0; k < samples; ++k) {
+        const sph::Real theta = dtheta * static_cast<sph::Real>(k);
+        const sph::Real ct = std::cos(theta);
+        const sph::Real st = std::sin(theta);
+        const sph::Vec3 point =
+            center + sph::Vec3(radius * ct, radius * st, 0);
+        sph::Vec3 sum;
+        sph::Real weight_sum = sph::Real(0);
+        for (sph::Size i = 0; i < n; ++i) {
+            if (material[i] == sph::material_boundary) continue;
+            const sph::Vec3 r = position[i] - point;
+            const sph::Real r2 = sph::dot(r, r);
+            if (r2 >= support2) continue;
+            const sph::Real q = sph::Real(1) - r2 / support2;
+            const sph::Real weight = q * q * q * q;
+            sum += velocity[i] * weight;
+            weight_sum += weight;
+        }
+        if (weight_sum <= sph::Real(1e-20)) continue;
+        const sph::Vec3 u = sum / weight_sum;
+        const sph::Vec3 dl =
+            sph::Vec3(-st, ct, 0) * (radius * dtheta);
+        circulation += sph::dot(u, dl);
+    }
+    return circulation;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -811,6 +852,8 @@ int main(int argc, char** argv) {
     sph::Real vy_samples = sph::Real(0);
     sph::Real vmax = sph::Real(0);
     int samples = 0;
+    circulation_start = measure_circulation(
+        solver.particles(), circulation_center, circulation_radius, h);
 
     const sph::time::TerminationCriteria& termination =
         scene.params.termination;
@@ -980,6 +1023,10 @@ int main(int argc, char** argv) {
         scales.dimensional_force(force_x_mean, 2), units);
     const sph::Real force_y_out = sph::from_si_force(
         scales.dimensional_force(force_y_mean, 2), units);
+
+    circulation_end = measure_circulation(
+        solver.particles(), circulation_center, circulation_radius, h);
+    circulation_sum = circulation_end;
 
     const sph::Real cd_mean = samples > 0 ? cd_sum / samples : sph::Real(0);
 
