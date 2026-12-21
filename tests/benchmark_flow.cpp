@@ -231,6 +231,7 @@ int run_grid_benchmark() {
     sph::Real circulation_end = 0;
     sph::Real circulation_sum = 0;
     sph::Real circulation_surface = 0;
+    sph::Real circulation_vorticity = 0;
     std::vector<sph::Real> cl_history;
     sph::Real cd_sum = 0;
     sph::Real cl_sum = 0;
@@ -393,6 +394,7 @@ int run_grid_benchmark() {
               << ",\"circulation_end\":" << circulation_end
               << ",\"circulation_mean\":" << (samples > 0 ? circulation_sum / static_cast<sph::Real>(samples) : sph::Real(0))
               << ",\"circulation_surface\":" << circulation_surface
+              << ",\"circulation_vorticity\":" << circulation_vorticity
               << ",\"st\":" << st
               << ",\"st_fft\":" << st_fft
               << ",\"u_mean\":" << u_mean
@@ -582,6 +584,60 @@ sph::Real measure_surface_circulation(
         circulation += sph::dot(sum / weight_sum, b - a);
     }
     return circulation;
+}
+template <class Backend>
+sph::Real measure_bound_vorticity(
+        sph::ParticleSet<Backend>& particles,
+        const sph::neighbor::CellList<Backend>& cells,
+        const std::vector<sph::Vec3>& surface, sph::Real offset,
+        sph::Real h) {
+    if (surface.size() < 8) return sph::Real(0);
+    sph::neighbor::HostCellList host_cells(cells);
+    sph::backend::HostBuffer<Backend, sph::Vec3> position(
+        particles.position, false);
+    sph::backend::HostBuffer<Backend, sph::Vec3> velocity(
+        particles.velocity, false);
+    sph::backend::HostBuffer<Backend, sph::Real> mass(
+        particles.mass, false);
+    sph::backend::HostBuffer<Backend, sph::Real> density(
+        particles.density, false);
+    sph::backend::HostBuffer<Backend, sph::Index> material(
+        particles.material, false);
+    const sph::math::CubicSpline kernel(h, 2);
+    const sph::Real support = kernel.support_radius();
+    const sph::Real rho_floor = sph::Real(1e-6);
+    const sph::Real offset2 = offset * offset;
+    const sph::Size n = particles.local_count;
+    sph::Real total = sph::Real(0);
+    for (sph::Size i = 0; i < n; ++i) {
+        if (material[i] == sph::material_boundary) continue;
+        const sph::Vec3 pi = position[i];
+        sph::Real distance2 = sph::Real(1e30);
+        for (sph::Size k = 0; k < surface.size(); ++k) {
+            const sph::Real d2 = sph::norm2(pi - surface[k]);
+            if (d2 < distance2) distance2 = d2;
+        }
+        if (distance2 > offset2) continue;
+        const sph::Vec3 vi = velocity[i];
+        sph::Real vorticity = sph::Real(0);
+        host_cells.for_neighbors(i, pi, [&](sph::Index jindex) {
+            const sph::Size j = static_cast<sph::Size>(jindex);
+            if (j == i || j >= n) return;
+            const sph::Vec3 r = pi - position[j];
+            const sph::Real rn = sph::norm(r);
+            if (rn <= sph::Real(1e-12) || rn >= support) return;
+            const sph::Vec3 grad = kernel.gradient(r);
+            const sph::Vec3 dv = velocity[j] - vi;
+            const sph::Real rhoj =
+                density[j] > rho_floor ? density[j] : rho_floor;
+            vorticity += (mass[j] / rhoj) *
+                         (dv.x * grad.y - dv.y * grad.x);
+        });
+        const sph::Real rhoi =
+            density[i] > rho_floor ? density[i] : rho_floor;
+        total += vorticity * (mass[i] / rhoi);
+    }
+    return total;
 }
 } // namespace
 
@@ -899,6 +955,7 @@ int main(int argc, char** argv) {
     sph::Real circulation_end = 0;
     sph::Real circulation_sum = 0;
     sph::Real circulation_surface = 0;
+    sph::Real circulation_vorticity = 0;
     std::vector<sph::Real> cl_history;
     std::vector<sph::Real> time_history;
     sph::Real cd_sum = sph::Real(0);
@@ -1094,6 +1151,13 @@ int main(int argc, char** argv) {
         circulation_surface = measure_surface_circulation(
             solver.particles(), kutta_surface, circulation_offset, h);
     }
+    if (!kutta_surface.empty()) {
+        const sph::Real vorticity_offset =
+            env_real("SPH_VORTICITY_OFFSET", sph::Real(4)) * h;
+        circulation_vorticity = measure_bound_vorticity(
+            solver.particles(), solver.cells(), kutta_surface,
+            vorticity_offset, h);
+    }
 
     const sph::Real cd_mean = samples > 0 ? cd_sum / samples : sph::Real(0);
 
@@ -1227,6 +1291,7 @@ int main(int argc, char** argv) {
               << ",\"circulation_end\":" << circulation_end
               << ",\"circulation_mean\":" << (samples > 0 ? circulation_sum / static_cast<sph::Real>(samples) : sph::Real(0))
               << ",\"circulation_surface\":" << circulation_surface
+              << ",\"circulation_vorticity\":" << circulation_vorticity
               << ",\"st\":" << st
               << ",\"st_fft\":" << st_fft
               << ",\"u_mean\":" << u_mean
