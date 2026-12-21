@@ -493,6 +493,7 @@ int main(int argc, char** argv) {
     const bool kutta_sph = env_int("SPH_KUTTA_SPH", 0) != 0;
     const bool kutta_pressure =
         env_int("SPH_KUTTA_PRESSURE", 0) != 0;
+    const bool refine = env_int("SPH_REFINE", 0) != 0;
     const sph::Real kutta_relax =
         env_real("SPH_KUTTA_RELAX", sph::Real(0.05));
     const sph::Real gravity_x =
@@ -518,7 +519,7 @@ int main(int argc, char** argv) {
                            sph::Real(0), sph::Real(0));
 
     std::vector<sph::Vec3> kutta_surface;
-    if (naca && (kutta_sph || kutta_pressure)) {
+    if (naca && (kutta_sph || kutta_pressure || refine)) {
         kutta_surface = sph::preprocess::naca0012_surface(80, chord);
         const sph::Real c = std::cos(-angle);
         const sph::Real s = std::sin(-angle);
@@ -567,6 +568,28 @@ int main(int argc, char** argv) {
     std::istringstream input(config_text.str());
     const sph::io::Config cfg = sph::io::Config::parse(input);
     auto scene = sph::sim::make_scene<Backend>(cfg);
+    std::vector<sph::Real> refinement_smoothing;
+    if (naca && refine && !kutta_surface.empty()) {
+        const sph::Real radius =
+            env_real("SPH_REFINE_RADIUS", sph::Real(0.12));
+        const sph::Real child_offset = sph::Real(0.25) * spacing;
+        refinement_smoothing = sph::preprocess::refine_particles(
+            scene.particles,
+            [&](const sph::Vec3& p, sph::Index material) {
+                if (material != sph::material_fluid &&
+                    material != sph::material_boundary) {
+                    return false;
+                }
+                sph::Real nearest = sph::Real(1e30);
+                for (const sph::Vec3& q : kutta_surface) {
+                    const sph::Real d = sph::norm(p - q);
+                    if (d < nearest) nearest = d;
+                }
+                return nearest < radius;
+            },
+            2, child_offset, h, sph::Real(0.5) * h);
+    }
+
     if (naca && kutta_pressure && kutta_surface.size() >= 8) {
         sph::Size trailing = 0;
         for (sph::Size i = 1; i < kutta_surface.size(); ++i) {
@@ -646,6 +669,9 @@ int main(int argc, char** argv) {
 
     sph::physics::SphSolver<Backend> solver(scene.domain, scene.params);
     solver.particles() = scene.particles;
+    if (!refinement_smoothing.empty()) {
+        solver.set_smoothing_length(refinement_smoothing);
+    }
     sph::boundary::BoundaryConditions boundaries;
     if (naca) {
         boundaries.x_min = sph::boundary::FaceBoundary::inlet(

@@ -300,6 +300,60 @@ void test_pressure_projection() {
     check(finite(particles.velocity[0]) && finite(particles.velocity[1]),
           "pressure projection keeps velocities finite");
 }
+void test_particle_refinement() {
+    sph::ParticleSet<B> particles;
+    particles.resize(2);
+    particles.position[0] = Vec3(0.5, 0.5, 0);
+    particles.position[1] = Vec3(0.1, 0.1, 0);
+    particles.velocity[0] = Vec3(1, 2, 0);
+    particles.velocity[1] = Vec3(-1, 0, 0);
+    particles.mass[0] = Real(4);
+    particles.mass[1] = Real(1);
+    particles.density[0] = Real(1);
+    particles.density[1] = Real(1);
+    particles.material[0] = sph::material_fluid;
+    particles.material[1] = sph::material_fluid;
+
+    const std::vector<Real> smoothing =
+        sph::preprocess::refine_particles(
+            particles,
+            [](const Vec3& p, sph::Index) { return p.x > Real(0.25); },
+            2, Real(0.1), Real(0.2), Real(0.1));
+    check(particles.size() == 5, "refinement splits one particle into four");
+    check(smoothing.size() == 5, "refinement returns one h per particle");
+
+    Real child_mass = Real(0);
+    Vec3 child_centroid;
+    int children = 0;
+    Real parent_mass = Real(0);
+    for (sph::Size i = 0; i < particles.size(); ++i) {
+        if (smoothing[i] == Real(0.1)) {
+            child_mass += particles.mass[i];
+            child_centroid += particles.position[i];
+            ++children;
+        } else {
+            parent_mass += particles.mass[i];
+        }
+    }
+    child_centroid = child_centroid * (Real(1) / static_cast<Real>(children));
+    check(children == 4, "refined parent produces four children");
+    check(std::fabs(child_mass - Real(4)) < Real(1e-12),
+          "refinement conserves mass");
+    check(norm(child_centroid - Vec3(0.5, 0.5, 0)) < Real(1e-12),
+          "refined children are centred on the parent");
+    check(std::fabs(parent_mass - Real(1)) < Real(1e-12),
+          "unrefined particle keeps its mass");
+
+    for (sph::Size i = 0; i < particles.size(); ++i) {
+        if (smoothing[i] == Real(0.1)) {
+            check(norm(particles.velocity[i] - Vec3(1, 2, 0)) <
+                      Real(1e-12),
+                  "refined children inherit velocity");
+            check(particles.material[i] == sph::material_fluid,
+                  "refined children inherit material");
+        }
+    }
+}
 void test_variable_smoothing_density() {
     const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0), sph::Vec3i(0, 0, 0));
     sph::ParticleSet<B> particles;
@@ -2641,6 +2695,7 @@ int main() {
     test_force_history();
     test_aerodynamic_metrics();
     test_pressure_projection();
+    test_particle_refinement();
     test_variable_smoothing_density();
     test_incompressible_projection();
     test_incompressible_solver_step();
