@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "sph/sph.hpp"
+#include "sph/validation/vortex_panel.hpp"
 
 #if defined(SPH_HAS_KOKKOS)
 using Backend = sph::backend::KokkosBackend;
@@ -400,6 +401,74 @@ int run_grid_benchmark() {
     return gate && !gate_pass ? 2 : 0;
 }
 
+template <class Backend>
+void apply_kutta_vortex_sheet(sph::ParticleSet<Backend>& particles,
+                              const std::vector<sph::Vec3>& contour,
+                              sph::Real h, sph::Real relaxation) {
+    if (contour.size() < 8 || !(relaxation > sph::Real(0))) return;
+    sph::backend::HostBuffer<Backend, sph::Vec3> position(
+        particles.position, false);
+    sph::backend::HostBuffer<Backend, sph::Vec3> velocity(
+        particles.velocity, true);
+    sph::backend::HostBuffer<Backend, sph::Index> material(
+        particles.material, false);
+    const sph::Size n = particles.local_count;
+    const sph::Size count = contour.size();
+    const sph::Real support2 = sph::Real(4) * h * h;
+    std::vector<sph::Vec3> onset(count);
+    for (sph::Size i = 0; i < count; ++i) {
+        const sph::Vec3 midpoint =
+            (contour[i] + contour[(i + 1) % count]) * sph::Real(0.5);
+        sph::Vec3 sum;
+        sph::Real weight_sum = sph::Real(0);
+        for (sph::Size k = 0; k < n; ++k) {
+            if (material[k] != sph::material_fluid) continue;
+            const sph::Vec3 r = position[k] - midpoint;
+            const sph::Real r2 = sph::dot(r, r);
+            if (r2 >= support2) continue;
+            const sph::Real q = sph::Real(1) - r2 / support2;
+            const sph::Real weight = q * q * q * q;
+            sum += velocity[k] * weight;
+            weight_sum += weight;
+        }
+        onset[i] = weight_sum > sph::Real(1e-20)
+                       ? sum / weight_sum
+                       : sph::Vec3(1, 0, 0);
+    }
+    sph::Real chord_min = contour[0].x;
+    sph::Real chord_max = contour[0].x;
+    for (const sph::Vec3& p : contour) {
+        chord_min = std::min(chord_min, p.x);
+        chord_max = std::max(chord_max, p.x);
+    }
+    const sph::Real chord = chord_max - chord_min;
+    if (!(chord > sph::Real(1e-12))) return;
+    std::vector<sph::Real> strengths;
+    try {
+        strengths = sph::validation::vortex_panel_strengths(
+            contour, onset, chord);
+    } catch (const std::exception&) {
+        return;
+    }
+    const sph::Real two_pi = sph::Real(6.283185307179586);
+    std::vector<sph::Vec3> vortices(count);
+    for (sph::Size i = 0; i < count; ++i) {
+        vortices[i] =
+            (contour[i] + contour[(i + 1) % count]) * sph::Real(0.5);
+    }
+    for (sph::Size k = 0; k < n; ++k) {
+        if (material[k] != sph::material_fluid) continue;
+        sph::Vec3 correction;
+        for (sph::Size j = 0; j < count; ++j) {
+            const sph::Real rx = position[k].x - vortices[j].x;
+            const sph::Real ry = position[k].y - vortices[j].y;
+            const sph::Real r2 = rx * rx + ry * ry + sph::Real(1e-12);
+            correction.x -= strengths[j] * ry / (two_pi * r2);
+            correction.y += strengths[j] * rx / (two_pi * r2);
+        }
+        velocity[k] += correction * relaxation;
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -421,6 +490,9 @@ int main(int argc, char** argv) {
     const sph::Real xsph = env_real("SPH_XSPH", sph::Real(0.05));
     const sph::Real alpha = env_real("SPH_ALPHA", sph::Real(0.05));
     const sph::Real viscosity = env_real("SPH_VISCOSITY", sph::Real(0.001));
+    const bool kutta_sph = env_int("SPH_KUTTA_SPH", 0) != 0;
+    const sph::Real kutta_relax =
+        env_real("SPH_KUTTA_RELAX", sph::Real(0.05));
     const sph::Real gravity_x =
         env_real("SPH_GRAVITY", naca ? sph::Real(0.02) : sph::Real(0.05));
     const sph::Real perturbation = env_real("SPH_PERTURB", sph::Real(0.01));
@@ -443,6 +515,16 @@ int main(int argc, char** argv) {
     const sph::Vec3 center(naca ? sph::Real(0.75) : sph::Real(0.4),
                            sph::Real(0), sph::Real(0));
 
+    std::vector<sph::Vec3> kutta_surface;
+    if (naca && kutta_sph) {
+        kutta_surface = sph::preprocess::naca0012_surface(80, chord);
+        const sph::Real c = std::cos(-angle);
+        const sph::Real s = std::sin(-angle);
+        for (sph::Vec3& p : kutta_surface) {
+            p = sph::Vec3(c * p.x - s * p.y, s * p.x + c * p.y, 0) +
+                sph::Vec3(0.5, 0, 0);
+        }
+    }
     std::ostringstream config_text;
     config_text << "scene = " << (naca ? "naca0012_flow" : "cylinder_flow")
                 << "\n"
@@ -563,6 +645,10 @@ int main(int argc, char** argv) {
 
     for (int step = 0; step < steps; ++step) {
         solver.step(dt);
+        if (kutta_sph) {
+            apply_kutta_vortex_sheet(solver.particles(), kutta_surface,
+                                      h, kutta_relax);
+        }
 
         sph::backend::HostBuffer<Backend, sph::Vec3> velocity(
             solver.particles().velocity, false);
