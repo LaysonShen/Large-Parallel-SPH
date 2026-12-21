@@ -586,19 +586,21 @@ int main(int argc, char** argv) {
                 << "spacing = " << spacing << "\n"
                 << "h = " << h << "\n"
                 << "rho0 = 1000\n"
-                << "c0 = 10\n"
+                << "c0 = " << (sph::Real(10) * freestream) << "\n"
                 << "alpha = " << alpha << "\n"
                 << "inflow_velocity = 1 0 0\n"
                 << "boundary_layers = 2\n"
                 << "periodic = 1 0 0\n"
                 << "gravity = " << gravity_x << " 0 0\n";
     if (naca) {
-        config_text << "domain_min = -0.5 " << (-half_height) << " 0\n"
+        config_text << "domain_min = " << (sph::Real(-0.5) * unit_length)
+                    << " " << (-half_height) << " 0\n"
                     << "domain_max = " << domain_max_x << " " << half_height
                     << " 0\n"
                     << "chord = " << chord << "\n"
                     << "angle_of_attack = " << angle_degrees << "\n"
-                    << "airfoil_leading_edge = 0.5 0 0\n"
+                    << "airfoil_leading_edge = "
+                    << (sph::Real(0.5) * unit_length) << " 0 0\n"
                     << "surface_points = 80\n"
                     << "boundary_x_min = inlet\n"
                     << "boundary_x_max = outlet\n"
@@ -609,7 +611,8 @@ int main(int argc, char** argv) {
                     << "domain_max = " << domain_max_x << " " << half_height
                     << " 0\n"
                     << "obstacle_diameter = " << reference_length << "\n"
-                    << "obstacle_center = 0.4 0 0\n"
+                    << "obstacle_center = "
+                    << (sph::Real(0.4) * unit_length) << " 0 0\n"
                     << "boundary_x_min = wall\n"
                     << "boundary_x_max = wall\n"
                     << "boundary_y_min = no_slip_wall\n"
@@ -798,6 +801,8 @@ int main(int argc, char** argv) {
     sph::Real cl_sum = sph::Real(0);
     sph::Real cl2_sum = sph::Real(0);
     sph::Real cm_sum = sph::Real(0);
+    sph::Real force_x_sum = sph::Real(0);
+    sph::Real force_y_sum = sph::Real(0);
     sph::Real cd_grid_sum = sph::Real(0);
     sph::Real cl_grid_sum = sph::Real(0);
     sph::Real cm_grid_sum = sph::Real(0);
@@ -946,6 +951,8 @@ int main(int argc, char** argv) {
         cl_sum += cl;
         cl2_sum += cl * cl;
         cm_sum += cm;
+        force_x_sum += force.force.x;
+        force_y_sum += force.force.y;
         speed_sum += u_mean;
         cl_history.push_back(cl);
         time_history.push_back((step + 1) * dt);
@@ -962,6 +969,17 @@ int main(int argc, char** argv) {
         }
         if (termination.reached(step + 1, step_error)) break;
     }
+
+    const sph::Real force_x_mean =
+        samples > 0 ? force_x_sum / static_cast<sph::Real>(samples)
+                    : sph::Real(0);
+    const sph::Real force_y_mean =
+        samples > 0 ? force_y_sum / static_cast<sph::Real>(samples)
+                    : sph::Real(0);
+    const sph::Real force_x_out = sph::from_si_force(
+        scales.dimensional_force(force_x_mean, 2), units);
+    const sph::Real force_y_out = sph::from_si_force(
+        scales.dimensional_force(force_y_mean, 2), units);
 
     const sph::Real cd_mean = samples > 0 ? cd_sum / samples : sph::Real(0);
 
@@ -1082,6 +1100,8 @@ int main(int argc, char** argv) {
               << sph::turbulence::turbulence_model_name(
                      scene.params.turbulence_model)
               << "\""
+              << ",\"force_x\":" << force_x_out
+              << ",\"force_y\":" << force_y_out
               << ",\"cd_mean\":" << cd_mean
               << ",\"cl_mean\":" << cl_mean
               << ",\"cl_rms\":" << cl_rms

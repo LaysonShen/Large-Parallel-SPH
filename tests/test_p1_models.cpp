@@ -334,6 +334,16 @@ void test_unit_scales() {
                     Real(47.88025898033584)) < Real(1e-9),
           "imperial pressure converts psf to pascals");
 
+    check(std::fabs(sph::from_si_length(
+                    sph::to_si_length(Real(2.5), sph::UnitSystem::Imperial),
+                    sph::UnitSystem::Imperial) -
+                    Real(2.5)) < Real(1e-12),
+          "imperial length round-trips");
+    check(std::fabs(sph::from_si_force(Real(4.4482216152605),
+                    sph::UnitSystem::Imperial) -
+                    Real(1)) < Real(1e-12),
+          "newtons convert to pound-force");
+
     const sph::ReferenceScales scales(Real(2), Real(4), Real(3));
     check(std::fabs(scales.time() - Real(0.5)) < Real(1e-12),
           "reference time is L/U");

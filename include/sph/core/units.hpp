@@ -54,6 +54,42 @@ inline Real to_si_kinematic_viscosity(Real value, UnitSystem units) {
                : value;
 }
 
+inline Real from_si_length(Real value, UnitSystem units) {
+    return units == UnitSystem::Imperial ? value / Real(0.3048) : value;
+}
+
+inline Real from_si_velocity(Real value, UnitSystem units) {
+    return units == UnitSystem::Imperial ? value / Real(0.3048) : value;
+}
+
+inline Real from_si_acceleration(Real value, UnitSystem units) {
+    return units == UnitSystem::Imperial ? value / Real(0.3048) : value;
+}
+
+inline Real from_si_density(Real value, UnitSystem units) {
+    return units == UnitSystem::Imperial
+               ? value / Real(515.3788183931963)
+               : value;
+}
+
+inline Real from_si_pressure(Real value, UnitSystem units) {
+    return units == UnitSystem::Imperial
+               ? value / Real(47.88025898033584)
+               : value;
+}
+
+inline Real from_si_kinematic_viscosity(Real value, UnitSystem units) {
+    return units == UnitSystem::Imperial
+               ? value / Real(0.09290304)
+               : value;
+}
+
+// SI force is in newtons; imperial force is in pound-force.
+inline Real from_si_force(Real value, UnitSystem units) {
+    return units == UnitSystem::Imperial
+               ? value / Real(4.4482216152605)
+               : value;
+}
 // Reference values used to make a problem non-dimensional before solving and
 // to restore the original dimensions when writing results.
 struct ReferenceScales {
