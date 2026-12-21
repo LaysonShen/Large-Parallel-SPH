@@ -300,6 +300,64 @@ void test_pressure_projection() {
     check(finite(particles.velocity[0]) && finite(particles.velocity[1]),
           "pressure projection keeps velocities finite");
 }
+void test_termination_criteria() {
+    sph::time::TerminationCriteria criteria;
+    check(!criteria.enabled(), "termination is disabled by default");
+    check(!criteria.reached(10, Real(0)),
+          "disabled termination never stops the run");
+    criteria.max_iterations = 5;
+    check(criteria.reached(5, Real(1)),
+          "termination stops at the iteration limit");
+    criteria.relative_tolerance = Real(1e-3);
+    check(criteria.reached(1, Real(1e-4)),
+          "termination stops at the relative-error limit");
+    check(!criteria.reached(1, Real(1e-2)),
+          "termination continues above the relative-error limit");
+    criteria.unsteady = true;
+    criteria.sub_tolerance = Real(1e-4);
+    check(criteria.sub_reached(Real(1e-5)),
+          "sub-iteration termination uses its own tolerance");
+    check(!criteria.sub_reached(Real(1e-3)),
+          "sub-iteration termination continues above tolerance");
+}
+void test_particle_relaxation() {
+    const Real h = Real(0.1);
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0),
+                             sph::Vec3i(0, 0, 0));
+    sph::ParticleSet<B> particles;
+    particles.resize(6);
+    for (sph::Size i = 0; i < particles.size(); ++i) {
+        particles.position[i] =
+            Vec3(Real(0.4) + Real(0.02) * static_cast<Real>(i),
+                 Real(0.5) + (i % 2 == 0 ? Real(0.005) : Real(-0.005)),
+                 0);
+        particles.velocity[i] = Vec3();
+        particles.mass[i] = Real(0.0025);
+        particles.density[i] = Real(1);
+        particles.material[i] = sph::material_fluid;
+    }
+    auto minimum_distance = [&]() {
+        Real best = Real(1e30);
+        for (sph::Size i = 0; i < particles.size(); ++i) {
+            for (sph::Size j = i + 1; j < particles.size(); ++j) {
+                const Real distance =
+                    norm(particles.position[i] - particles.position[j]);
+                if (distance < best) best = distance;
+            }
+        }
+        return best;
+    };
+    const Real before = minimum_distance();
+    const sph::preprocess::RelaxationResult result =
+        sph::preprocess::relax_particle_distribution(
+            particles, domain, h, 2, 100, Real(1e-6), Real(0.2),
+            Real(0.1), Real(0));
+    const Real after = minimum_distance();
+    check(after > Real(1.2) * before,
+          "pre-processing relaxation spreads clustered particles");
+    check(result.iterations > 0 && result.iterations <= 100,
+          "pre-processing relaxation reports its iteration count");
+}
 void test_continuity_mls_correction() {
     const Real spacing = Real(0.05);
     const Real h = Real(0.1);
@@ -2753,6 +2811,8 @@ int main() {
     test_force_history();
     test_aerodynamic_metrics();
     test_pressure_projection();
+    test_termination_criteria();
+    test_particle_relaxation();
     test_continuity_mls_correction();
     test_particle_refinement();
     test_variable_smoothing_density();

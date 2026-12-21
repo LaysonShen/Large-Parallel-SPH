@@ -25,6 +25,7 @@
 #include "sph/physics/pressure_projection.hpp"
 #include "sph/physics/grid_pressure_projection.hpp"
 #include "sph/time/integrators.hpp"
+#include "sph/time/termination.hpp"
 #include "sph/turbulence/smagorinsky.hpp"
 #include "sph/turbulence/dynamic_smagorinsky.hpp"
 #include "sph/turbulence/filter_width.hpp"
@@ -54,6 +55,7 @@ public:
         Real alpha;
         Real restitution;
         Real cfl;
+        time::TerminationCriteria termination;
         time::TimeIntegrator time_integrator;
         Vec3 gravity;
         math::DensityScheme density_scheme;
@@ -112,7 +114,7 @@ public:
         Params()
             : dimension(2), h(Real(0.02)), rho0(Real(1000)), c0(Real(20)),
               gamma(Real(7)), alpha(Real(0.1)), restitution(Real(0.3)),
-              cfl(Real(0.25)),
+              cfl(Real(0.25)), termination(),
               time_integrator(time::TimeIntegrator::SymplecticEuler),
               gravity(Real(0), Real(-9.81), Real(0)),
               density_scheme(math::DensityScheme::Summation),

@@ -36,6 +36,11 @@ int env_int(const char* name, int fallback) {
     return value ? std::atoi(value) : fallback;
 }
 
+std::string env_text(const char* name, const char* fallback) {
+    const char* value = std::getenv(name);
+    return value ? std::string(value) : std::string(fallback);
+}
+
 int run_grid_benchmark() {
     const char* scene_env = std::getenv("SPH_SCENE");
     const std::string scene_name = scene_env ? scene_env : "cylinder";
@@ -657,7 +662,20 @@ int main(int argc, char** argv) {
     scene.params.projection_force_center = center;
     scene.params.projection_force_radius = region_radius;
     scene.params.xsph_strength = xsph;
+    scene.params.termination.max_iterations =
+        env_int("SPH_MAX_ITERATIONS", 0);
+    scene.params.termination.relative_tolerance =
+        env_real("SPH_TOLERANCE", sph::Real(0));
+    scene.params.termination.unsteady =
+        env_int("SPH_UNSTEADY", 0) != 0;
+    scene.params.termination.sub_iterations =
+        std::max(1, env_int("SPH_SUB_ITERATIONS", 1));
+    scene.params.termination.sub_tolerance =
+        env_real("SPH_SUB_TOLERANCE", sph::Real(0));
     scene.params.mls_correction = env_int("SPH_MLS", 0) != 0;
+    scene.params.pressure_gradient_scheme =
+        sph::math::parse_pressure_gradient_scheme(
+            env_text("SPH_PRESSURE_SCHEME", "symmetric"));
     scene.params.ghost_fluid_boundary =
         env_int("SPH_GHOST_FLUID", 0) != 0;
     scene.params.particle_shifting =
@@ -730,11 +748,51 @@ int main(int argc, char** argv) {
     sph::Real vmax = sph::Real(0);
     int samples = 0;
 
+    const sph::time::TerminationCriteria& termination =
+        scene.params.termination;
+    const int sub_iterations = std::max(1, termination.sub_iterations);
+    const sph::Real sub_dt =
+        termination.unsteady
+            ? dt / static_cast<sph::Real>(sub_iterations)
+            : dt;
     for (int step = 0; step < steps; ++step) {
-        solver.step(dt);
-        if (kutta_sph) {
-            apply_kutta_vortex_sheet(solver.particles(), kutta_surface,
-                                      h, kutta_relax);
+        sph::Real step_error = sph::Real(0);
+        for (int sub = 0; sub < sub_iterations; ++sub) {
+            std::vector<sph::Vec3> previous(
+                solver.particles().local_count);
+            {
+                sph::backend::HostBuffer<Backend, sph::Vec3> velocity(
+                    solver.particles().velocity, false);
+                for (sph::Size i = 0; i < previous.size(); ++i) {
+                    previous[i] = velocity[i];
+                }
+            }
+            solver.step(sub_dt);
+            if (kutta_sph) {
+                apply_kutta_vortex_sheet(solver.particles(), kutta_surface,
+                                          h, kutta_relax);
+            }
+            {
+                sph::backend::HostBuffer<Backend, sph::Vec3> velocity(
+                    solver.particles().velocity, false);
+                sph::backend::HostBuffer<Backend, sph::Index> material(
+                    solver.particles().material, false);
+                sph::Real difference2 = sph::Real(0);
+                sph::Real magnitude2 = sph::Real(0);
+                for (sph::Size i = 0;
+                     i < solver.particles().local_count; ++i) {
+                    if (material[i] == sph::material_boundary) continue;
+                    const sph::Vec3 difference = velocity[i] - previous[i];
+                    difference2 += sph::dot(difference, difference);
+                    magnitude2 += sph::dot(velocity[i], velocity[i]);
+                }
+                step_error = std::sqrt(
+                    difference2 / std::max(magnitude2, sph::Real(1e-30)));
+            }
+            if (termination.unsteady &&
+                termination.sub_reached(step_error)) {
+                break;
+            }
         }
 
         sph::backend::HostBuffer<Backend, sph::Vec3> velocity(
@@ -760,7 +818,10 @@ int main(int argc, char** argv) {
         const sph::Real u_mean = fluid_count > 0
                                      ? local_u / static_cast<sph::Real>(fluid_count)
                                      : sph::Real(0);
-        if (step + 1 <= warmup) continue;
+        if (step + 1 <= warmup) {
+            if (termination.reached(step + 1, step_error)) break;
+            continue;
+        }
 
 
         const sph::physics::HydrodynamicForce force =
@@ -807,6 +868,7 @@ int main(int argc, char** argv) {
                       << " u=" << (speed_sum / static_cast<sph::Real>(samples))
                       << std::endl;
         }
+        if (termination.reached(step + 1, step_error)) break;
     }
 
     const sph::Real cd_mean = samples > 0 ? cd_sum / samples : sph::Real(0);
