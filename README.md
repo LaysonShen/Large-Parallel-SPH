@@ -368,10 +368,12 @@ out/particles_000100.vtk
 
 | `output_format` | 扩展名 | 说明 |
 |------------------|--------|------|
-| `vtk` | `.vtk` | legacy ASCII VTK POLYDATA（默认） |
-| `vtp` | `.vtp` | VTK XML PolyData ASCII |
-| `tecplot` | `.dat` | Tecplot ASCII 点数据 |
-| `cgns` | `.cgns` | CGNS（需要 `SPH_WITH_CGNS=ON` 和 CGNS 库） |
+| `vtk` | `.vtk` | legacy ASCII VTK 3.0 POLYDATA，每个粒子一个 VERTICES 单元（默认） |
+| `vtp` | `.vtp` | VTK XML PolyData 1.0 ASCII，每个粒子一个 vertex |
+| `tecplot` | `.dat` | Tecplot ASCII 有序区域：`I=n, J=K=1, ZONETYPE=ORDERED, DATAPACKING=POINT` |
+| `cgns` | `.cgns` | CGNS 3.0 SIDS：非结构区域、`NODE` 单元（需要 `SPH_WITH_CGNS=ON` 和 CGNS 库） |
+
+Tecplot ASCII 与 CGNS 无法表达空区域：粒子数为 0 时这两个写入函数会抛出 `std::runtime_error`（不会生成空帧）；VTK/VTP 可以写出 0 粒子文件。
 
 所有格式都包含以下粒子字段：
 

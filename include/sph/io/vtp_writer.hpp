@@ -1,6 +1,8 @@
 #pragma once
 
 #include <fstream>
+#include <iomanip>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -31,19 +33,23 @@ void write_vtp(const std::string& path, const ParticleSet<Backend>& particles) {
 
     std::ofstream out(path.c_str());
     if (!out) throw std::runtime_error("cannot open output file: " + path);
+    out << std::setprecision(std::numeric_limits<Real>::max_digits10);
 
     out << "<?xml version=\"1.0\"?>\n";
     out << "<VTKFile type=\"PolyData\" version=\"1.0\" byte_order=\"LittleEndian\">\n";
     out << "  <PolyData>\n";
-    out << "    <Piece NumberOfPoints=\"" << n << "\" NumberOfVerts=\"" << n << "\">\n";
+    out << "    <Piece NumberOfPoints=\"" << n << "\" NumberOfVerts=\"" << n
+        << "\" NumberOfLines=\"0\" NumberOfStrips=\"0\" NumberOfPolys=\"0\">\n";
 
     out << "      <PointData Scalars=\"density\" Vectors=\"velocity\">\n";
 
-    out << "        <DataArray type=\"Float64\" Name=\"density\" format=\"ascii\">\n";
+    out << "        <DataArray type=\"Float64\" Name=\"density\" "
+           "NumberOfComponents=\"1\" format=\"ascii\">\n";
     for (Size i = 0; i < n; ++i) out << "          " << rho[i] << '\n';
     out << "        </DataArray>\n";
 
-    out << "        <DataArray type=\"Float64\" Name=\"pressure\" format=\"ascii\">\n";
+    out << "        <DataArray type=\"Float64\" Name=\"pressure\" "
+           "NumberOfComponents=\"1\" format=\"ascii\">\n";
     for (Size i = 0; i < n; ++i) out << "          " << pressure[i] << '\n';
     out << "        </DataArray>\n";
 
@@ -55,7 +61,8 @@ void write_vtp(const std::string& path, const ParticleSet<Backend>& particles) {
     }
     out << "        </DataArray>\n";
 
-    out << "        <DataArray type=\"Int32\" Name=\"material\" format=\"ascii\">\n";
+    out << "        <DataArray type=\"Int32\" Name=\"material\" "
+           "NumberOfComponents=\"1\" format=\"ascii\">\n";
     for (Size i = 0; i < n; ++i) out << "          " << material[i] << '\n';
     out << "        </DataArray>\n";
 
@@ -82,6 +89,10 @@ void write_vtp(const std::string& path, const ParticleSet<Backend>& particles) {
     out << "    </Piece>\n";
     out << "  </PolyData>\n";
     out << "</VTKFile>\n";
+
+    if (!out) {
+        throw std::runtime_error("failed while writing VTK XML file: " + path);
+    }
 }
 
 } // namespace io

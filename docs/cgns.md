@@ -33,14 +33,19 @@ cmake -S . -B build \
 
 ## 在项目中启用
 
-当前仓库尚未在 `CMakeLists.txt` 中接入 `cmake/FindCGNS.cmake` 和
-`SPH_WITH_CGNS` 选项。接入后，可用上面的 `-DSPH_WITH_CGNS=ON` 配置；
-`FindCGNS.cmake` 会提供 `CGNS::CGNS`、`CGNS_INCLUDE_DIRS` 和
-`CGNS_LIBRARIES`。
+仓库已在 `CMakeLists.txt` 中接入 `cmake/FindCGNS.cmake` 和 `SPH_WITH_CGNS` 选项，使用 `-DSPH_WITH_CGNS=ON` 配置即可；`FindCGNS.cmake` 提供
+`CGNS::CGNS`、`CGNS_INCLUDE_DIRS` 和 `CGNS_LIBRARIES`。工作区存在
+`.deps/cgns-3.0/install` 时会优先于其他 CGNS 版本。
 
 ## 数据映射
 
-每个 `ParticleSet` 写成一个 `Unstructured` 区域。每个粒子对应一个 `NODE`
-单元（1 个节点），坐标为 `CoordinateX/Y/Z`，顶点解字段为 `Density`、
-`Pressure`、`VelocityX/Y/Z` 和 `Material`。粒子数为 0 时会尝试写零长度区域；
-若所用 CGNS 版本不接受空区域，错误信息来自 `cg_get_error()`。
+每个 `ParticleSet` 写成一个 CGNS 3.0 SIDS 的 `Unstructured` 区域：
+
+- 每个粒子是一个 0 维 `NODE` 单元（1 个节点），元素编号从 1 开始。
+- `Zone_t` 尺寸为 `{VertexSize=n, CellSize=0, BoundaryVertexSize=0}`。按 CGNS SIDS，
+  `CellSize` 只统计与单元维数（3D）相同的单元；仅有 0 维 `NODE` 单元时为 0。
+- 元素段的 `ElementSizeBoundary`（`nbndry`）为 0，不声明边界单元。
+- 坐标为 `CoordinateX/Y/Z`（`RealDouble`）；顶点解字段为 `Density`、`Pressure`、
+  `VelocityX/Y/Z`（`RealDouble`）和 `Material`（`Integer`）。
+- 粒子数为 0 时无法建立有效区域，`write_cgns` 在创建文件前抛出
+  `std::runtime_error`；写入过程中任何 CGNS 调用失败都会关闭并删除半成品文件。

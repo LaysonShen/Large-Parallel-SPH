@@ -2,12 +2,19 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "sph/backend/serial_backend.hpp"
 #include "sph/data/particle_set.hpp"
 #include "sph/io/tecplot_writer.hpp"
+#include "sph/io/vtk_writer.hpp"
 #include "sph/io/vtp_writer.hpp"
+
+#if defined(SPH_HAS_CGNS)
+#include "sph/io/cgns_writer.hpp"
+#endif
 
 namespace io_test {
 
@@ -69,22 +76,40 @@ int main() {
     particles.material[1] = 1;
     particles.material[2] = 0;
 
+    const std::string vtk_path = "test_io_writers.vtk";
     const std::string vtp_path = "test_io_writers.vtp";
     const std::string tecplot_path = "test_io_writers.dat";
+    const std::string empty_vtk_path = "test_io_writers_empty.vtk";
     const std::string empty_vtp_path = "test_io_writers_empty.vtp";
+    const std::string empty_tecplot_path = "test_io_writers_empty.dat";
 
+    sph::io::write_vtk(vtk_path, particles);
     sph::io::write_vtp(vtp_path, particles);
     sph::io::write_tecplot_ascii(tecplot_path, particles);
+
+    const std::string vtk = read_file(vtk_path);
+    CHECK(contains(vtk, "# vtk DataFile Version 3.0\n"));
+    CHECK(contains(vtk, "Large-Parallel-SPH particles\nASCII\nDATASET POLYDATA\n"));
+    CHECK(contains(vtk, "POINTS 3 double\n0 0 0\n1 0 0\n0 1 0\n"));
+    CHECK(contains(vtk, "VERTICES 3 6\n1 0\n1 1\n1 2\n"));
+    CHECK(contains(vtk, "POINT_DATA 3\n"));
+    CHECK(contains(vtk, "SCALARS density double 1\nLOOKUP_TABLE default\n"
+                        "1000\n1001\n1002\n"));
+    CHECK(contains(vtk, "SCALARS pressure double 1\nLOOKUP_TABLE default\n"
+                        "10\n20\n30\n"));
+    CHECK(contains(vtk, "VECTORS velocity double\n0.5 0 0\n0 0.5 0\n0 0 0.5\n"));
+    CHECK(contains(vtk, "SCALARS material int 1\nLOOKUP_TABLE default\n0\n1\n0\n"));
 
     const std::string vtp = read_file(vtp_path);
     CHECK(contains(vtp, "<?xml version=\"1.0\"?>"));
     CHECK(contains(vtp, "<VTKFile type=\"PolyData\" version=\"1.0\" byte_order=\"LittleEndian\">"));
-    CHECK(contains(vtp, "<Piece NumberOfPoints=\"3\" NumberOfVerts=\"3\">"));
+    CHECK(contains(vtp, "<Piece NumberOfPoints=\"3\" NumberOfVerts=\"3\" "
+                        "NumberOfLines=\"0\" NumberOfStrips=\"0\" NumberOfPolys=\"0\">"));
     CHECK(contains(vtp, "<PointData Scalars=\"density\" Vectors=\"velocity\">"));
-    CHECK(contains(vtp, "Name=\"density\""));
-    CHECK(contains(vtp, "Name=\"pressure\""));
+    CHECK(contains(vtp, "Name=\"density\" NumberOfComponents=\"1\""));
+    CHECK(contains(vtp, "Name=\"pressure\" NumberOfComponents=\"1\""));
     CHECK(contains(vtp, "Name=\"velocity\" NumberOfComponents=\"3\""));
-    CHECK(contains(vtp, "Name=\"material\""));
+    CHECK(contains(vtp, "Name=\"material\" NumberOfComponents=\"1\""));
     CHECK(contains(vtp, "<Points>"));
     CHECK(contains(vtp, "<Verts>"));
     CHECK(contains(vtp, "Name=\"connectivity\""));
@@ -99,20 +124,156 @@ int main() {
     CHECK(contains(tecplot, "TITLE = \"Large-Parallel-SPH particles\""));
     CHECK(contains(tecplot, "VARIABLES = \"X\" \"Y\" \"Z\" \"Density\" \"Pressure\" "
                             "\"U\" \"V\" \"W\" \"Material\""));
-    CHECK(contains(tecplot, "ZONE T=\"particles\", N=3, E=0, DATAPACKING=POINT"));
+    CHECK(contains(tecplot, "ZONE T=\"particles\", I=3, J=1, K=1, "
+                            "ZONETYPE=ORDERED, DATAPACKING=POINT"));
+    CHECK(!contains(tecplot, "N=3, E=0"));
     CHECK(contains(tecplot, "0 0 0 1000 10 0.5 0 0 0\n"));
     CHECK(contains(tecplot, "1 0 0 1001 20 0 0.5 0 1\n"));
     CHECK(contains(tecplot, "0 1 0 1002 30 0 0 0.5 0\n"));
 
     sph::ParticleSet<B> empty;
+    sph::io::write_vtk(empty_vtk_path, empty);
+    const std::string empty_vtk = read_file(empty_vtk_path);
+    CHECK(contains(empty_vtk, "POINTS 0 double\n"));
+    CHECK(contains(empty_vtk, "VERTICES 0 0\n"));
+    CHECK(contains(empty_vtk, "POINT_DATA 0\n"));
+
     sph::io::write_vtp(empty_vtp_path, empty);
     const std::string empty_vtp = read_file(empty_vtp_path);
-    CHECK(contains(empty_vtp, "<Piece NumberOfPoints=\"0\" NumberOfVerts=\"0\">"));
-    CHECK(contains(empty_vtp, "Name=\"density\""));
+    CHECK(contains(empty_vtp, "<Piece NumberOfPoints=\"0\" NumberOfVerts=\"0\" "
+                              "NumberOfLines=\"0\" NumberOfStrips=\"0\" NumberOfPolys=\"0\">"));
+    CHECK(contains(empty_vtp, "Name=\"density\" NumberOfComponents=\"1\""));
 
+    bool empty_tecplot_threw = false;
+    try {
+        sph::io::write_tecplot_ascii(empty_tecplot_path, empty);
+    } catch (const std::exception&) {
+        empty_tecplot_threw = true;
+    }
+    CHECK(empty_tecplot_threw);
+    {
+        std::ifstream leftover(empty_tecplot_path.c_str());
+        CHECK(!leftover.good());
+    }
+
+#if defined(SPH_HAS_CGNS)
+    const std::string cgns_path = "test_io_writers.cgns";
+    const std::string empty_cgns_path = "test_io_writers_empty.cgns";
+    std::remove(cgns_path.c_str());
+    std::remove(empty_cgns_path.c_str());
+
+    bool empty_cgns_threw = false;
+    try {
+        sph::io::write_cgns(empty_cgns_path, empty);
+    } catch (const std::exception&) {
+        empty_cgns_threw = true;
+    }
+    CHECK(empty_cgns_threw);
+    {
+        std::ifstream leftover(empty_cgns_path.c_str());
+        CHECK(!leftover.good());
+    }
+
+    const int cgns_n = 8;
+    sph::ParticleSet<B> cgns_particles;
+    cgns_particles.resize(static_cast<sph::Size>(cgns_n));
+    for (int i = 0; i < cgns_n; ++i) {
+        const double t = static_cast<double>(i);
+        const sph::Size k = static_cast<sph::Size>(i);
+        cgns_particles.position[k] = Vec3(t, t * 0.5, t * 0.25);
+        cgns_particles.velocity[k] = Vec3(1 + t, 2 + t, 3 + t);
+        cgns_particles.density[k] = 1000 + t;
+        cgns_particles.pressure[k] = 10 + t;
+        cgns_particles.material[k] = i % 2;
+    }
+    sph::io::write_cgns(cgns_path, cgns_particles);
+
+    int fn = -1;
+    CHECK(cg_open(cgns_path.c_str(), CG_MODE_READ, &fn) == CG_OK);
+    if (fn != -1) {
+        int nbases = 0;
+        CHECK(cg_nbases(fn, &nbases) == CG_OK && nbases == 1);
+        char base_name[33] = {0};
+        int cell_dim = 0;
+        int phys_dim = 0;
+        CHECK(cg_base_read(fn, 1, base_name, &cell_dim, &phys_dim) == CG_OK);
+        CHECK(cell_dim == 3 && phys_dim == 3);
+
+        int nzones = 0;
+        CHECK(cg_nzones(fn, 1, &nzones) == CG_OK && nzones == 1);
+        char zone_name[33] = {0};
+        CgnsSize zone_size[3] = {0, 0, 0};
+        CHECK(cg_zone_read(fn, 1, 1, zone_name, zone_size) == CG_OK);
+        CHECK(zone_size[0] == static_cast<CgnsSize>(cgns_n));
+        CHECK(zone_size[1] == 0);
+        CHECK(zone_size[2] == 0);
+        auto zone_type = SPH_CGNS_ENUM(Unstructured);
+        CHECK(cg_zone_type(fn, 1, 1, &zone_type) == CG_OK);
+        CHECK(zone_type == SPH_CGNS_ENUM(Unstructured));
+
+        int nsections = 0;
+        CHECK(cg_nsections(fn, 1, 1, &nsections) == CG_OK && nsections == 1);
+        char section_name[33] = {0};
+        auto element_type = SPH_CGNS_ENUM(NODE);
+        CgnsSize start = 0;
+        CgnsSize end = 0;
+        int nbndry = -1;
+        int parent_flag = -1;
+        CHECK(cg_section_read(fn, 1, 1, 1, section_name, &element_type,
+                              &start, &end, &nbndry, &parent_flag) == CG_OK);
+        CHECK(element_type == SPH_CGNS_ENUM(NODE));
+        CHECK(start == 1 && end == static_cast<CgnsSize>(cgns_n));
+        CHECK(nbndry == 0);
+        CHECK(parent_flag == 0);
+
+        CgnsSize rmin[3] = {1, 1, 1};
+        CgnsSize rmax[3] = {static_cast<CgnsSize>(cgns_n), 1, 1};
+        std::vector<double> values(static_cast<sph::Size>(cgns_n), 0.0);
+        CHECK(cg_coord_read(fn, 1, 1, "CoordinateX", SPH_CGNS_ENUM(RealDouble),
+                            rmin, rmax, values.data()) == CG_OK);
+        CHECK(values[0] == 0.0 && values[1] == 1.0 && values[7] == 7.0);
+        CHECK(cg_coord_read(fn, 1, 1, "CoordinateY", SPH_CGNS_ENUM(RealDouble),
+                            rmin, rmax, values.data()) == CG_OK);
+        CHECK(values[7] == 3.5);
+
+        int nsols = 0;
+        CHECK(cg_nsols(fn, 1, 1, &nsols) == CG_OK && nsols == 1);
+        char solution_name[33] = {0};
+        auto location = SPH_CGNS_ENUM(Vertex);
+        CHECK(cg_sol_info(fn, 1, 1, 1, solution_name, &location) == CG_OK);
+        CHECK(location == SPH_CGNS_ENUM(Vertex));
+
+        int nfields = 0;
+        CHECK(cg_nfields(fn, 1, 1, 1, &nfields) == CG_OK && nfields == 6);
+        char density_name[] = "Density";
+        CHECK(cg_field_read(fn, 1, 1, 1, density_name, SPH_CGNS_ENUM(RealDouble),
+                            rmin, rmax, values.data()) == CG_OK);
+        CHECK(values[0] == 1000.0 && values[7] == 1007.0);
+        char pressure_name[] = "Pressure";
+        CHECK(cg_field_read(fn, 1, 1, 1, pressure_name, SPH_CGNS_ENUM(RealDouble),
+                            rmin, rmax, values.data()) == CG_OK);
+        CHECK(values[0] == 10.0 && values[7] == 17.0);
+        char velocity_x_name[] = "VelocityX";
+        CHECK(cg_field_read(fn, 1, 1, 1, velocity_x_name, SPH_CGNS_ENUM(RealDouble),
+                            rmin, rmax, values.data()) == CG_OK);
+        CHECK(values[0] == 1.0 && values[7] == 8.0);
+        std::vector<int> material_values(static_cast<sph::Size>(cgns_n), -1);
+        char material_name[] = "Material";
+        CHECK(cg_field_read(fn, 1, 1, 1, material_name, SPH_CGNS_ENUM(Integer),
+                            rmin, rmax, material_values.data()) == CG_OK);
+        CHECK(material_values[0] == 0 && material_values[1] == 1 && material_values[7] == 1);
+        CHECK(cg_close(fn) == CG_OK);
+    }
+    std::remove(cgns_path.c_str());
+    std::remove(empty_cgns_path.c_str());
+#endif
+
+    std::remove(vtk_path.c_str());
     std::remove(vtp_path.c_str());
     std::remove(tecplot_path.c_str());
+    std::remove(empty_vtk_path.c_str());
     std::remove(empty_vtp_path.c_str());
+    std::remove(empty_tecplot_path.c_str());
 
     if (failures != 0) {
         std::cerr << failures << " check(s) failed\n";

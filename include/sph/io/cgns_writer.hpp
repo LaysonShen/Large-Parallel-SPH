@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdio>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -42,12 +44,17 @@ inline void cgns_check(int status, const char* operation) {
 
 class CgnsFile {
 public:
-    explicit CgnsFile(const std::string& path) : file_(-1) {
+    explicit CgnsFile(const std::string& path) : path_(path), file_(-1) {
         cgns_check(cg_open(path.c_str(), CG_MODE_WRITE, &file_), "cg_open");
     }
 
     ~CgnsFile() {
-        if (file_ != -1) cg_close(file_);
+        if (file_ == -1) return;
+        // Writing failed before close(): close the handle and remove the
+        // incomplete file so callers never see a half-written CGNS database.
+        cg_close(file_);
+        file_ = -1;
+        std::remove(path_.c_str());
     }
 
     CgnsFile(const CgnsFile&) = delete;
@@ -58,11 +65,12 @@ public:
     void close() {
         if (file_ == -1) return;
         const int file = file_;
-        file_ = -1;
         cgns_check(cg_close(file), "cg_close");
+        file_ = -1;
     }
 
 private:
+    std::string path_;
     int file_;
 };
 
@@ -73,11 +81,20 @@ const T* data_or_dummy(const std::vector<T>& values, const T& dummy) {
 
 } // namespace detail
 
-// Write particles as one unstructured CGNS zone. Every particle is a NODE
-// element (one node per element), and solution fields are stored at vertices.
+// Write particles as one unstructured CGNS 3.0 (SIDS) zone.  Every particle
+// is a 0-D NODE element (one node per element), and the solution fields are
+// stored at vertices.
 template <class Backend>
 void write_cgns(const std::string& path, const ParticleSet<Backend>& particles) {
     const Size n = particles.count;
+    if (n == 0) {
+        throw std::runtime_error(
+            "cannot write CGNS output with zero particles: " + path);
+    }
+    if (n > static_cast<Size>(std::numeric_limits<CgnsSize>::max()) - 1) {
+        throw std::runtime_error(
+            "particle count exceeds the CGNS index range: " + path);
+    }
 
     typename Backend::template View<Vec3> pos_view = particles.position;
     typename Backend::template View<Vec3> vel_view = particles.velocity;
@@ -109,6 +126,7 @@ void write_cgns(const std::string& path, const ParticleSet<Backend>& particles) 
         rho[i] = density[i];
         p[i] = pressure[i];
         mat[i] = static_cast<int>(material[i]);
+        // CGNS node numbering is 1-based.
         connectivity[i] = static_cast<CgnsSize>(i + 1);
     }
 
@@ -118,13 +136,13 @@ void write_cgns(const std::string& path, const ParticleSet<Backend>& particles) 
     int base = -1;
     detail::cgns_check(cg_base_write(fn, "Base", 3, 3, &base), "cg_base_write");
 
-    // Unstructured zone sizes are vertices, cells, boundary vertices. A NODE
-    // element has one node and counts as one cell. A zero-particle set is
-    // passed through as a zero-sized zone; CGNS versions that reject it will
-    // report the exact reason through cg_get_error().
+    // Unstructured zone sizes are {VertexSize, CellSize, BoundaryVertexSize}.
+    // CellSize counts elements whose dimension equals the base cell dimension
+    // (3-D), so it is zero for a zone containing only 0-D NODE elements.  The
+    // particles are described by the NODE element section below instead.
     CgnsSize zone_size[3] = {
         static_cast<CgnsSize>(n),
-        static_cast<CgnsSize>(n),
+        static_cast<CgnsSize>(0),
         static_cast<CgnsSize>(0)
     };
 
@@ -148,12 +166,16 @@ void write_cgns(const std::string& path, const ParticleSet<Backend>& particles) 
                        detail::data_or_dummy(z, zero), &coord),
         "cg_coord_write(CoordinateZ)");
 
+    // ElementSizeBoundary (nbndry) is the number of boundary elements at the
+    // end of an element section.  NODE elements are 0-D, so no boundary
+    // elements are declared (the CGNS test suite likewise writes NODE
+    // sections with nbndry = 0).
     int section = -1;
     const CgnsSize empty_connectivity = 0;
     detail::cgns_check(
         cg_section_write(fn, base, zone, "Particles", SPH_CGNS_ENUM(NODE),
                          static_cast<CgnsSize>(1), static_cast<CgnsSize>(n),
-                         static_cast<int>(n),
+                         0,
                          detail::data_or_dummy(connectivity, empty_connectivity),
                          &section),
         "cg_section_write");

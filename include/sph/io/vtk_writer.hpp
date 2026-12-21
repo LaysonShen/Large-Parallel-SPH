@@ -1,6 +1,8 @@
 #pragma once
 
 #include <fstream>
+#include <iomanip>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -48,6 +50,7 @@ void write_vtk(const std::string& path, const ParticleSet<Backend>& particles) {
 
     std::ofstream out(path.c_str());
     if (!out) throw std::runtime_error("cannot open output file: " + path);
+    out << std::setprecision(std::numeric_limits<Real>::max_digits10);
 
     out << "# vtk DataFile Version 3.0\n";
     out << "Large-Parallel-SPH particles\n";
@@ -59,6 +62,8 @@ void write_vtk(const std::string& path, const ParticleSet<Backend>& particles) {
         out << p.x << ' ' << p.y << ' ' << p.z << '\n';
     }
 
+    // VTK legacy cell list: cell count, total integer list length, then
+    // "number of points, point ids..." for every vertex cell.
     out << "VERTICES " << n << ' ' << (2 * n) << '\n';
     for (Size i = 0; i < n; ++i) out << "1 " << i << '\n';
 
@@ -78,6 +83,10 @@ void write_vtk(const std::string& path, const ParticleSet<Backend>& particles) {
 
     out << "SCALARS material int 1\nLOOKUP_TABLE default\n";
     for (Size i = 0; i < n; ++i) out << material[i] << '\n';
+
+    if (!out) {
+        throw std::runtime_error("failed while writing VTK legacy file: " + path);
+    }
 }
 
 } // namespace io

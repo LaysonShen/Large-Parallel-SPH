@@ -1,6 +1,8 @@
 #pragma once
 
 #include <fstream>
+#include <iomanip>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -12,10 +14,16 @@
 namespace sph {
 namespace io {
 
-// Tecplot ASCII point zone carrying position, state and material fields.
+// Tecplot ASCII ordered zone (I=n, J=K=1, point packing) carrying position,
+// state and material fields.  The output is accepted by Tecplot 360 and by
+// preplot; an empty zone cannot be represented in the Tecplot ASCII format.
 template <class Backend>
 void write_tecplot_ascii(const std::string& path, const ParticleSet<Backend>& particles) {
     const Size n = particles.count;
+    if (n == 0) {
+        throw std::runtime_error(
+            "cannot write an empty Tecplot ASCII zone: " + path);
+    }
 
     typename Backend::template View<Vec3> pos_view = particles.position;
     typename Backend::template View<Vec3> vel_view = particles.velocity;
@@ -31,11 +39,15 @@ void write_tecplot_ascii(const std::string& path, const ParticleSet<Backend>& pa
 
     std::ofstream out(path.c_str());
     if (!out) throw std::runtime_error("cannot open output file: " + path);
+    out << std::setprecision(std::numeric_limits<Real>::max_digits10);
 
     out << "TITLE = \"Large-Parallel-SPH particles\"\n";
     out << "VARIABLES = \"X\" \"Y\" \"Z\" \"Density\" \"Pressure\" "
            "\"U\" \"V\" \"W\" \"Material\"\n";
-    out << "ZONE T=\"particles\", N=" << n << ", E=0, DATAPACKING=POINT\n";
+    // N/E are finite-element zone keys; a particle cloud is a 1-D ordered
+    // zone with one point per particle (I=n, J=K=1) in POINT packing.
+    out << "ZONE T=\"particles\", I=" << n
+        << ", J=1, K=1, ZONETYPE=ORDERED, DATAPACKING=POINT\n";
 
     for (Size i = 0; i < n; ++i) {
         const Vec3 p = pos[i];
@@ -44,6 +56,9 @@ void write_tecplot_ascii(const std::string& path, const ParticleSet<Backend>& pa
             << rho[i] << ' ' << pressure[i] << ' '
             << v.x << ' ' << v.y << ' ' << v.z << ' '
             << material[i] << '\n';
+    }
+    if (!out) {
+        throw std::runtime_error("failed while writing Tecplot ASCII file: " + path);
     }
 }
 
