@@ -197,6 +197,11 @@ public:
         compute_density_summation();
     }
 
+    void update_acceleration(bool include_pressure = true) {
+        rebuild_cells();
+        compute_acceleration(include_pressure);
+    }
+
     void step(Real dt) {
         elapsed_time_ += dt;
         if (params_.incompressible_projection) {
@@ -586,6 +591,11 @@ private:
     void compute_acceleration(bool include_pressure = true) {
         const Size n = particles_.local_count;
         if (n == 0) return;
+        if (smoothing_length_.size() != particles_.count) {
+            Backend::resize(smoothing_length_, particles_.count);
+            Backend::fill(smoothing_length_, params_.h);
+        }
+        const RealView smoothing = smoothing_length_;
 
         const Vec3View pos = particles_.position;
         const Vec3View vel = particles_.velocity;
@@ -643,9 +653,10 @@ private:
                 return;
             }
 
-            const math::CubicSpline kernel(h, dimension);
+            const math::CubicSpline kernel_i(smoothing(i), dimension);
             const Real les_width = turbulence::les_filter_width(
-                les_model.filter_width, kernel.support_radius());            const Vec3 pi = pos(i);
+                les_model.filter_width, kernel_i.support_radius());
+            const Vec3 pi = pos(i);
             const Vec3 vi = vel(i);
             const Real rhoi = density(i) > rho_floor ? density(i) : rho_floor;
             const Real pi_p = pressure(i);
@@ -669,9 +680,13 @@ private:
                     const Size jj = Size(j);
                     const Vec3 r = domain.minimum_image(pi - pos(jj));
                     const Real rn = norm(r);
-                    if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
+                    const math::CubicSpline kernel_ij(
+                        Real(0.5) * (smoothing(i) + smoothing(jj)),
+                        dimension);
+                    if (rn <= Real(1e-12) ||
+                        rn >= kernel_ij.support_radius()) return;
 
-                    const Vec3 grad = kernel.gradient(r);
+                    const Vec3 grad = kernel_ij.gradient(r);
                     const Real rhoj = density(jj) > rho_floor
                                           ? density(jj)
                                           : rho_floor;
@@ -715,12 +730,15 @@ private:
                         const Size jj = Size(j);
                         const Vec3 r = domain.minimum_image(pi - pos(jj));
                         const Real rn = norm(r);
-                        if (rn >= kernel.support_radius()) return;
+                        const math::CubicSpline kernel_ij(
+                            Real(0.5) * (smoothing(i) + smoothing(jj)),
+                            dimension);
+                        if (rn >= kernel_ij.support_radius()) return;
                         const Real rhoj = density(jj) > rho_floor
                                               ? density(jj)
                                               : rho_floor;
                         const Real weight =
-                            (mass(jj) / rhoj) * kernel.value(rn);
+                            (mass(jj) / rhoj) * kernel_ij.value(rn);
                         filtered_velocity += weight * vel(jj);
                         filtered_outer +=
                             Mat3::outer(vel(jj), vel(jj)) * weight;
@@ -777,9 +795,13 @@ private:
                     const Size jj = Size(j);
                     const Vec3 r = domain.minimum_image(pi - pos(jj));
                     const Real rn = norm(r);
-                    if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
+                    const math::CubicSpline kernel_ij(
+                        Real(0.5) * (smoothing(i) + smoothing(jj)),
+                        dimension);
+                    if (rn <= Real(1e-12) ||
+                        rn >= kernel_ij.support_radius()) return;
                     const Real rhoj = density(jj) > rho_floor ? density(jj) : rho_floor;
-                    matrix += Mat3::outer(r, kernel.gradient(r)) *
+                    matrix += Mat3::outer(r, kernel_ij.gradient(r)) *
                               (-(mass(jj) / rhoj));
                 });
                 correction = matrix.inverse();
@@ -794,9 +816,13 @@ private:
                 }
                 const Vec3 r = domain.minimum_image(pi - pos(jj));
                 const Real rn = norm(r);
-                if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
+                const math::CubicSpline kernel_ij(
+                    Real(0.5) * (smoothing(i) + smoothing(jj)),
+                    dimension);
+                if (rn <= Real(1e-12) ||
+                    rn >= kernel_ij.support_radius()) return;
 
-                const Vec3 raw_grad = kernel.gradient(r);
+                const Vec3 raw_grad = kernel_ij.gradient(r);
                 const Vec3 grad = mls_correction ? correction * raw_grad : raw_grad;
                 const Real rhoj = density(jj) > rho_floor ? density(jj) : rho_floor;
                 const Real pj = pressure(jj);
@@ -872,7 +898,7 @@ private:
                         const Real distance =
                             (boundary::component(pi, axis) - wall) * inward;
                         if (distance <= Real(1e-12) ||
-                            Real(2) * distance >= kernel.support_radius()) {
+                            Real(2) * distance >= kernel_i.support_radius()) {
                             continue;
                         }
                         const boundary::FaceBoundary face =
@@ -888,10 +914,10 @@ private:
                         const Vec3 r = pi - ghost.position;
                         const Real rn = norm(r);
                         if (rn <= Real(1e-12) ||
-                            rn >= kernel.support_radius()) {
+                            rn >= kernel_i.support_radius()) {
                             continue;
                         }
-                        const Vec3 raw_grad = kernel.gradient(r);
+                        const Vec3 raw_grad = kernel_i.gradient(r);
                         const Vec3 grad = mls_correction
                                               ? correction * raw_grad
                                               : raw_grad;

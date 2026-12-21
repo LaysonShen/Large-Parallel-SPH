@@ -341,6 +341,18 @@ void test_variable_smoothing_density() {
     check(std::fabs(particles.density[1] - expected1) <
               Real(1e-10) * std::fabs(expected1),
           "variable-h density uses pair mean h_ij");
+
+    particles.density[0] = Real(1);
+    particles.density[1] = Real(1);
+    particles.pressure[0] = Real(1);
+    particles.pressure[1] = Real(1);
+    solver.update_acceleration(true);
+    const Vec3 expected_acceleration =
+        -k12.gradient(Vec3(-r, 0, 0)) * Real(2);
+    check(norm(solver.particles().acceleration[0] -
+              expected_acceleration) <
+              Real(1e-10) * norm(expected_acceleration),
+          "variable-h acceleration uses pair kernel gradient");
 }
 void test_incompressible_projection() {
     const Real length = Real(0.8);
