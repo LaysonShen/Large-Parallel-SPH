@@ -96,7 +96,7 @@ int run_grid_benchmark() {
             bool solid = false;
             if (naca) {
                 const sph::Vec3 local = rotate(
-                    sph::Vec3(x, y, 0) - sph::Vec3(0.5, 0, 0), -angle);
+                    sph::Vec3(x, y, 0) - sph::Vec3(0.5, 0, 0), angle);
                 if (local.x >= 0 && local.x <= chord) {
                     const sph::Real thickness =
                         sph::preprocess::naca4_thickness(local.x / chord, 0.12) * chord;
@@ -114,7 +114,7 @@ int run_grid_benchmark() {
     if (naca) {
         surface = sph::preprocess::naca0012_surface(80, chord);
         for (sph::Size i = 0; i < surface.size(); ++i) {
-            surface[i] = rotate(surface[i], angle) + sph::Vec3(0.5, 0, 0);
+            surface[i] = rotate(surface[i], -angle) + sph::Vec3(0.5, 0, 0);
         }
     } else {
         for (int k = 0; k < 64; ++k) {
@@ -436,8 +436,8 @@ int main(int argc, char** argv) {
     const sph::Real domain_max_x =
         env_real("SPH_DOMAIN_MAX_X", naca ? sph::Real(2.0) : sph::Real(1.6));
     const sph::Real chord = env_real("SPH_CHORD", sph::Real(0.5));
-    const sph::Real angle = env_real("SPH_ANGLE", sph::Real(5)) *
-        3.14159265358979323846 / 180.0;
+    const sph::Real angle_degrees = env_real("SPH_ANGLE", sph::Real(5));
+    const sph::Real angle = angle_degrees * 3.14159265358979323846 / 180.0;
     const sph::Real reference_length = naca ? chord : sph::Real(0.1);
     const sph::Real region_radius = naca ? sph::Real(0.4) : sph::Real(0.12);
     const sph::Vec3 center(naca ? sph::Real(0.75) : sph::Real(0.4),
@@ -461,7 +461,7 @@ int main(int argc, char** argv) {
                     << "domain_max = " << domain_max_x << " " << half_height
                     << " 0\n"
                     << "chord = " << chord << "\n"
-                    << "angle_of_attack = " << angle << "\n"
+                    << "angle_of_attack = " << angle_degrees << "\n"
                     << "airfoil_leading_edge = 0.5 0 0\n"
                     << "surface_points = 80\n"
                     << "boundary_x_min = inlet\n"
