@@ -300,6 +300,64 @@ void test_pressure_projection() {
     check(finite(particles.velocity[0]) && finite(particles.velocity[1]),
           "pressure projection keeps velocities finite");
 }
+void test_continuity_mls_correction() {
+    const Real spacing = Real(0.05);
+    const Real h = Real(0.1);
+    const int side = 8;
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0),
+                             sph::Vec3i(0, 0, 0));
+    const Real divergence = Real(0.1);
+    const Real dt = Real(1e-3);
+
+    auto run = [&](bool mls) {
+        sph::ParticleSet<B> particles;
+        particles.resize(static_cast<sph::Size>(side * side));
+        for (int j = 0; j < side; ++j) {
+            for (int i = 0; i < side; ++i) {
+                const sph::Size index = static_cast<sph::Size>(j * side + i);
+                const Real x = (static_cast<Real>(i) + Real(0.5)) * spacing +
+                    Real(0.4) * spacing *
+                        std::sin(Real(12.9898) * i + Real(78.233) * j);
+                const Real y = (static_cast<Real>(j) + Real(0.5)) * spacing +
+                    Real(0.4) * spacing *
+                        std::cos(Real(39.346) * i + Real(11.135) * j);
+                particles.position[index] = Vec3(x, y, 0);
+                particles.velocity[index] =
+                    Vec3(Real(0.3) * x + Real(0.1) * y,
+                         -Real(0.2) * y + Real(0.05) * x, 0);
+                particles.mass[index] = spacing * spacing;
+                particles.density[index] = Real(1);
+                particles.material[index] = sph::material_fluid;
+            }
+        }
+
+        sph::physics::SphSolver<B>::Params params;
+        params.dimension = 2;
+        params.h = h;
+        params.rho0 = Real(1);
+        params.c0 = Real(10);
+        params.alpha = Real(0);
+        params.gravity = Vec3();
+        params.mls_correction = mls;
+        params.ghost_fluid_boundary = true;
+        params.density_diffusion = Real(0);
+        sph::physics::SphSolver<B> solver(domain, params);
+        solver.particles() = particles;
+        solver.update_density_continuity(dt);
+
+        Real error = Real(0);
+        const Real expected = Real(1) - dt * divergence;
+        for (sph::Size i = 0; i < particles.size(); ++i) {
+            error += std::fabs(particles.density[i] - expected);
+        }
+        return error / static_cast<Real>(particles.size());
+    };
+
+    const Real plain_error = run(false);
+    const Real mls_error = run(true);
+    check(mls_error < plain_error,
+          "MLS correction improves the continuity gradient");
+}
 void test_particle_refinement() {
     sph::ParticleSet<B> particles;
     particles.resize(2);
@@ -2695,6 +2753,7 @@ int main() {
     test_force_history();
     test_aerodynamic_metrics();
     test_pressure_projection();
+    test_continuity_mls_correction();
     test_particle_refinement();
     test_variable_smoothing_density();
     test_incompressible_projection();

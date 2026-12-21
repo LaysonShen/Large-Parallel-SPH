@@ -197,6 +197,11 @@ public:
         compute_density_summation();
     }
 
+    void update_density_continuity(Real dt) {
+        rebuild_cells();
+        compute_density_continuity(dt);
+    }
+
     void update_acceleration(bool include_pressure = true) {
         rebuild_cells();
         compute_acceleration(include_pressure);
@@ -504,6 +509,7 @@ private:
         const Real rho_floor = params_.rho0 * Real(1e-6);
         const int dimension = params_.dimension;
         const bool ghost_fluid = params_.ghost_fluid_boundary;
+        const bool mls_correction = params_.mls_correction;
 
         Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
             if (material(i) == material_boundary) return;
@@ -512,6 +518,23 @@ private:
             const Vec3 pi = pos(i);
             const Vec3 vi = vel(i);
             Real rate = Real(0);
+            Mat3 correction = Mat3::identity();
+            if (mls_correction) {
+                Mat3 matrix;
+                cells.for_neighbors(i, pi, [&](Index j) {
+                    const Size jj = Size(j);
+                    const Vec3 r = domain.minimum_image(pi - pos(jj));
+                    const Real rn = norm(r);
+                    if (rn <= Real(1e-12) ||
+                        rn >= kernel.support_radius()) return;
+                    const Real rhoj =
+                        density(jj) > rho_floor ? density(jj) : rho_floor;
+                    matrix += Mat3::outer(r, kernel.gradient(r)) *
+                              (-(mass(jj) / rhoj));
+                });
+                if (dimension == 2) matrix.m[2][2] = Real(1);
+                correction = matrix.inverse();
+            }
 
             cells.for_neighbors(i, pi, [&](Index j) {
                 const Size jj = Size(j);
@@ -523,7 +546,10 @@ private:
                 const Vec3 r = domain.minimum_image(pi - pos(jj));
                 const Real rn = norm(r);
                 if (rn > Real(1e-12) && rn < kernel.support_radius()) {
-                    const Vec3 grad = kernel.gradient(r);
+                    const Vec3 raw_grad = kernel.gradient(r);
+                    const Vec3 grad = mls_correction
+                                           ? correction * raw_grad
+                                           : raw_grad;
                     rate += mass(jj) * dot(vi - vel(jj), grad);
                     rate += math::density_diffusion_pair(
                         density(i), density(jj), mass(jj), r, grad, h, c0,
@@ -550,7 +576,10 @@ private:
                                 axis, upper,
                                 boundary::GhostVelocityModel::NoSlip);
                         const Vec3 r = pi - ghost.position;
-                        const Vec3 grad = kernel.gradient(r);
+                        const Vec3 raw_grad = kernel.gradient(r);
+                        const Vec3 grad = mls_correction
+                                               ? correction * raw_grad
+                                               : raw_grad;
                         rate += ghost.mass * dot(vi - ghost.velocity, grad);
                         rate += math::density_diffusion_pair(
                             density(i), ghost.density, ghost.mass, r, grad,
@@ -804,6 +833,7 @@ private:
                     matrix += Mat3::outer(r, kernel_ij.gradient(r)) *
                               (-(mass(jj) / rhoj));
                 });
+                if (dimension == 2) matrix.m[2][2] = Real(1);
                 correction = matrix.inverse();
             }
 

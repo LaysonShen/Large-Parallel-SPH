@@ -657,6 +657,7 @@ int main(int argc, char** argv) {
     scene.params.projection_force_center = center;
     scene.params.projection_force_radius = region_radius;
     scene.params.xsph_strength = xsph;
+    scene.params.mls_correction = env_int("SPH_MLS", 0) != 0;
     scene.params.ghost_fluid_boundary =
         env_int("SPH_GHOST_FLUID", 0) != 0;
     scene.params.particle_shifting =
