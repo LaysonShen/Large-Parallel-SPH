@@ -101,6 +101,7 @@ public:
         Index kutta_upper;
         Index kutta_lower;
         std::vector<Vec3> kutta_mode;
+        Real kutta_penalty;
         Real xsph_strength;
         Real particle_shifting;
         bool grid_projection;
@@ -145,7 +146,7 @@ public:
               kutta_mode_constraint(false),
               kutta_upper(Index(-1)),
               kutta_lower(Index(-1)),
-              kutta_mode(), xsph_strength(Real(0)),
+              kutta_mode(), kutta_penalty(Real(0)), xsph_strength(Real(0)),
               particle_shifting(Real(0)), grid_projection(false),
               projection_grid_spacing(Real(0)), projection_force_center(),
               projection_force_radius(Real(0)),
@@ -255,7 +256,8 @@ public:
                       params_.kutta_mode_constraint
                           ? params_.kutta_lower : Index(-1),
                       params_.kutta_mode_constraint
-                          ? &params_.kutta_mode : nullptr);
+                          ? &params_.kutta_mode : nullptr,
+                      params_.kutta_penalty);
         last_projection_ = projection;
         if (!projection.converged) {
             throw std::runtime_error(

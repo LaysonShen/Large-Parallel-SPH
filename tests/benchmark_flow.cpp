@@ -539,6 +539,8 @@ int main(int argc, char** argv) {
     const int adapt_levels = std::max(1, env_int("SPH_ADAPT_LEVELS", 1));
     const sph::Real kutta_relax =
         env_real("SPH_KUTTA_RELAX", sph::Real(0.05));
+    const sph::Real kutta_penalty =
+        env_real("SPH_KUTTA_PENALTY", sph::Real(0));
     const sph::Real gravity_x = input_acceleration(
         "SPH_GRAVITY", naca ? sph::Real(0.02) : sph::Real(0.05));
     const sph::Real perturbation = env_real("SPH_PERTURB", sph::Real(0.01));
@@ -703,6 +705,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    scene.params.kutta_penalty = kutta_penalty;
     scene.params.kinematic_viscosity = viscosity;
     scene.params.incompressible_projection = true;
     scene.params.grid_projection =

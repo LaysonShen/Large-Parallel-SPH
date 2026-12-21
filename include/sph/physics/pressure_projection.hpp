@@ -55,17 +55,22 @@ PressureProjectionResult implicit_pressure_projection(
         const linalg::SolverOptions& options = linalg::SolverOptions(),
         Real relaxation = Real(1), Index kutta_upper = Index(-1),
         Index kutta_lower = Index(-1),
-        const std::vector<Vec3>* kutta_mode = nullptr) {
+        const std::vector<Vec3>* kutta_mode = nullptr,
+        Real kutta_penalty = Real(0)) {
     PressureProjectionResult result;
     const Size n = particles.local_count;
     if (n == 0 || !(dt > Real(0)) || !(rho0 > Real(0))) return result;
     if (!(relaxation > Real(0))) relaxation = Real(1);
     if (relaxation > Real(1)) relaxation = Real(1);
-    const bool kutta = kutta_upper >= 0 && kutta_lower >= 0 &&
+    const bool kutta_indices =
+        kutta_upper >= 0 && kutta_lower >= 0 &&
         static_cast<Size>(kutta_upper) < n &&
         static_cast<Size>(kutta_lower) < n &&
-        kutta_upper != kutta_lower && kutta_mode != nullptr &&
-        kutta_mode->size() == n;
+        kutta_upper != kutta_lower;
+    const bool kutta_mode_valid =
+        kutta_mode != nullptr && kutta_mode->size() == n;
+    const bool kutta =
+        kutta_indices && (kutta_mode_valid || kutta_penalty > Real(0));
 
     neighbor::HostCellList host_cells(cells);
     typename ParticleSet<Backend>::Vec3View position_view = particles.position;
@@ -243,17 +248,22 @@ PressureProjectionResult incompressible_pressure_projection(
         const linalg::SolverOptions& options = linalg::SolverOptions(),
         Real relaxation = Real(1), Index kutta_upper = Index(-1),
         Index kutta_lower = Index(-1),
-        const std::vector<Vec3>* kutta_mode = nullptr) {
+        const std::vector<Vec3>* kutta_mode = nullptr,
+        Real kutta_penalty = Real(0)) {
     PressureProjectionResult result;
     const Size n = particles.local_count;
     if (n == 0 || !(dt > Real(0)) || !(rho0 > Real(0))) return result;
     if (!(relaxation > Real(0))) relaxation = Real(1);
     if (relaxation > Real(1)) relaxation = Real(1);
-    const bool kutta = kutta_upper >= 0 && kutta_lower >= 0 &&
+    const bool kutta_indices =
+        kutta_upper >= 0 && kutta_lower >= 0 &&
         static_cast<Size>(kutta_upper) < n &&
         static_cast<Size>(kutta_lower) < n &&
-        kutta_upper != kutta_lower && kutta_mode != nullptr &&
-        kutta_mode->size() == n;
+        kutta_upper != kutta_lower;
+    const bool kutta_mode_valid =
+        kutta_mode != nullptr && kutta_mode->size() == n;
+    const bool kutta =
+        kutta_indices && (kutta_mode_valid || kutta_penalty > Real(0));
 
     neighbor::HostCellList host_cells(cells);
     typename ParticleSet<Backend>::Vec3View position_view = particles.position;
@@ -422,7 +432,15 @@ PressureProjectionResult incompressible_pressure_projection(
                     diagonal + Real(1e-10) * diagonal);
         rhs[i] = -(rho0 / dt) * div;
         active[i] = true;
-        if (kutta) kutta_column[i] = -(rho0 / dt) * divergence_mode(i);
+        if (kutta_mode_valid) kutta_column[i] = -(rho0 / dt) * divergence_mode(i);
+    }
+
+    if (kutta && kutta_penalty > Real(0)) {
+        const Real penalty = kutta_penalty * (rho0 / (dt * h));
+        builder.add(kutta_upper, kutta_upper, penalty);
+        builder.add(kutta_lower, kutta_lower, penalty);
+        builder.add(kutta_upper, kutta_lower, -penalty);
+        builder.add(kutta_lower, kutta_upper, -penalty);
     }
 
     for (Size i = 0; i < n; ++i) {
@@ -458,7 +476,7 @@ PressureProjectionResult incompressible_pressure_projection(
     result.converged = solved.converged;
 
     Real kutta_strength = Real(0);
-    if (kutta) {
+    if (kutta_mode_valid && !(kutta_penalty > Real(0))) {
         std::vector<Real> mode_rhs = kutta_column;
         if (!has_fluid_dirichlet && active_count > 0) {
             Real mode_mean = Real(0);
