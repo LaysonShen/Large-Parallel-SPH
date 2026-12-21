@@ -528,6 +528,7 @@ int main(int argc, char** argv) {
     const sph::Real adapt_threshold =
         env_real("SPH_ADAPT_THRESHOLD", sph::Real(0.05));
     const int adapt_step = env_int("SPH_ADAPT_STEP", 50);
+    const int adapt_levels = std::max(1, env_int("SPH_ADAPT_LEVELS", 1));
     const sph::Real kutta_relax =
         env_real("SPH_KUTTA_RELAX", sph::Real(0.05));
     const sph::Real gravity_x = input_acceleration(
@@ -841,15 +842,22 @@ int main(int argc, char** argv) {
             criterion.variable =
                 sph::preprocess::parse_refinement_variable(adapt_variable);
             criterion.threshold = adapt_threshold;
-            std::vector<bool> flags = sph::preprocess::refinement_flags(
-                solver.particles(), criterion, scene.params.c0);
-            const std::vector<sph::Real> hs =
-                sph::preprocess::refine_particles(
+            std::vector<sph::Real> hs;
+            for (int level = 0; level < adapt_levels; ++level) {
+                std::vector<bool> flags = sph::preprocess::refinement_flags(
+                    solver.particles(), criterion, scene.params.c0);
+                const sph::Real level_h =
+                    h * std::pow(sph::Real(0.5), static_cast<sph::Real>(level));
+                hs = sph::preprocess::refine_particles(
                     solver.particles(),
                     [&](const sph::Vec3&, sph::Index, sph::Size i) {
                         return flags[i];
                     },
-                    2, sph::Real(0.25) * h, h, sph::Real(0.5) * h);
+                    2, sph::Real(0.25) * spacing *
+                           std::pow(sph::Real(0.5), static_cast<sph::Real>(level)),
+                    level_h, sph::Real(0.5) * level_h,
+                    level == 0 ? nullptr : &hs);
+            }
             solver.set_smoothing_length(hs);
             solver.cells().build(solver.particles().position,
                                  solver.particles().count,

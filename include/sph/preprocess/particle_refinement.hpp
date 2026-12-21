@@ -16,7 +16,8 @@ namespace preprocess {
 template <class Backend, class Refine>
 std::vector<Real> refine_particles(ParticleSet<Backend>& particles,
                                    Refine refine, int dimension,
-                                   Real offset, Real h, Real child_h) {
+                                   Real offset, Real h, Real child_h,
+                                   const std::vector<Real>* existing_h = nullptr) {
     const Size n = particles.count;
     std::vector<Real> smoothing;
     if (n == 0) return smoothing;
@@ -76,7 +77,10 @@ std::vector<Real> refine_particles(ParticleSet<Backend>& particles,
                 turbulence_omega.push_back(src_omega[i]);
                 turbulence_nu_tilde.push_back(src_nu_tilde[i]);
                 material.push_back(src_material[i]);
-                smoothing.push_back(h);
+                smoothing.push_back(
+                    existing_h && i < existing_h->size()
+                        ? (*existing_h)[i]
+                        : h);
                 continue;
             }
 

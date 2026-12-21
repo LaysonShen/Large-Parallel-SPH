@@ -535,6 +535,22 @@ void test_particle_refinement() {
                   "refined children inherit material");
         }
     }
+
+    const std::vector<Real> smoothing2 =
+        sph::preprocess::refine_particles(
+            particles,
+            [](const Vec3& p, sph::Index, sph::Size) {
+                return p.x < Real(0.2);
+            },
+            2, Real(0.05), Real(0.2), Real(0.1), &smoothing);
+    int fine = 0;
+    int coarse = 0;
+    for (sph::Size i = 0; i < smoothing2.size(); ++i) {
+        if (smoothing2[i] == Real(0.1)) ++fine;
+        if (smoothing2[i] == Real(0.2)) ++coarse;
+    }
+    check(fine == 8 && coarse == 0,
+          "second refinement preserves the first level's h");
 }
 void test_variable_smoothing_density() {
     const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0), sph::Vec3i(0, 0, 0));
