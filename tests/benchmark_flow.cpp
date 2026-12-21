@@ -230,6 +230,7 @@ int run_grid_benchmark() {
     sph::Real circulation_start = 0;
     sph::Real circulation_end = 0;
     sph::Real circulation_sum = 0;
+    sph::Real circulation_surface = 0;
     std::vector<sph::Real> cl_history;
     sph::Real cd_sum = 0;
     sph::Real cl_sum = 0;
@@ -391,6 +392,7 @@ int run_grid_benchmark() {
               << ",\"circulation_start\":" << circulation_start
               << ",\"circulation_end\":" << circulation_end
               << ",\"circulation_mean\":" << (samples > 0 ? circulation_sum / static_cast<sph::Real>(samples) : sph::Real(0))
+              << ",\"circulation_surface\":" << circulation_surface
               << ",\"st\":" << st
               << ",\"st_fft\":" << st_fft
               << ",\"u_mean\":" << u_mean
@@ -523,6 +525,64 @@ sph::Real measure_circulation(sph::ParticleSet<Backend>& particles,
     }
     return circulation;
 }
+template <class Backend>
+sph::Real measure_surface_circulation(
+        sph::ParticleSet<Backend>& particles,
+        const std::vector<sph::Vec3>& surface, sph::Real offset,
+        sph::Real h) {
+    const sph::Size count = surface.size();
+    if (count < 8) return sph::Real(0);
+    sph::Vec3 centroid;
+    for (sph::Size i = 0; i < count; ++i) centroid += surface[i];
+    centroid = centroid * (sph::Real(1) / static_cast<sph::Real>(count));
+
+    std::vector<sph::Vec3> contour(count);
+    for (sph::Size i = 0; i < count; ++i) {
+        const sph::Vec3 tangent =
+            surface[(i + 1) % count] - surface[(i + count - 1) % count];
+        sph::Vec3 normal(tangent.y, -tangent.x, 0);
+        const sph::Real length = sph::norm(normal);
+        if (!(length > sph::Real(1e-12))) {
+            contour[i] = surface[i];
+            continue;
+        }
+        normal = normal * (sph::Real(1) / length);
+        if (sph::dot(normal, surface[i] - centroid) < sph::Real(0)) {
+            normal = normal * sph::Real(-1);
+        }
+        contour[i] = surface[i] + normal * offset;
+    }
+
+    sph::backend::HostBuffer<Backend, sph::Vec3> position(
+        particles.position, false);
+    sph::backend::HostBuffer<Backend, sph::Vec3> velocity(
+        particles.velocity, false);
+    sph::backend::HostBuffer<Backend, sph::Index> material(
+        particles.material, false);
+    const sph::Size n = particles.local_count;
+    const sph::Real support2 = sph::Real(4) * h * h;
+    sph::Real circulation = sph::Real(0);
+    for (sph::Size i = 0; i < count; ++i) {
+        const sph::Vec3 a = contour[i];
+        const sph::Vec3 b = contour[(i + 1) % count];
+        const sph::Vec3 midpoint = (a + b) * sph::Real(0.5);
+        sph::Vec3 sum;
+        sph::Real weight_sum = sph::Real(0);
+        for (sph::Size k = 0; k < n; ++k) {
+            if (material[k] == sph::material_boundary) continue;
+            const sph::Vec3 r = position[k] - midpoint;
+            const sph::Real r2 = sph::dot(r, r);
+            if (r2 >= support2) continue;
+            const sph::Real q = sph::Real(1) - r2 / support2;
+            const sph::Real weight = q * q * q * q;
+            sum += velocity[k] * weight;
+            weight_sum += weight;
+        }
+        if (weight_sum <= sph::Real(1e-20)) continue;
+        circulation += sph::dot(sum / weight_sum, b - a);
+    }
+    return circulation;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -611,7 +671,7 @@ int main(int argc, char** argv) {
         sph::Real(0), sph::Real(0));
 
     std::vector<sph::Vec3> kutta_surface;
-    if (naca && (kutta_sph || kutta_pressure || refine)) {
+    if (naca) {
         kutta_surface = sph::preprocess::naca0012_surface(80, chord);
         const sph::Real c = std::cos(-angle);
         const sph::Real s = std::sin(-angle);
@@ -833,9 +893,12 @@ int main(int argc, char** argv) {
 
     const sph::Vec3 circulation_center = center;
     const sph::Real circulation_radius = naca ? sph::Real(0.3) : sph::Real(0.12);
+    const sph::Real circulation_offset =
+        env_real("SPH_CIRCULATION_OFFSET", sph::Real(1)) * h;
     sph::Real circulation_start = 0;
     sph::Real circulation_end = 0;
     sph::Real circulation_sum = 0;
+    sph::Real circulation_surface = 0;
     std::vector<sph::Real> cl_history;
     std::vector<sph::Real> time_history;
     sph::Real cd_sum = sph::Real(0);
@@ -1027,6 +1090,10 @@ int main(int argc, char** argv) {
     circulation_end = measure_circulation(
         solver.particles(), circulation_center, circulation_radius, h);
     circulation_sum = circulation_end;
+    if (!kutta_surface.empty()) {
+        circulation_surface = measure_surface_circulation(
+            solver.particles(), kutta_surface, circulation_offset, h);
+    }
 
     const sph::Real cd_mean = samples > 0 ? cd_sum / samples : sph::Real(0);
 
@@ -1159,6 +1226,7 @@ int main(int argc, char** argv) {
               << ",\"circulation_start\":" << circulation_start
               << ",\"circulation_end\":" << circulation_end
               << ",\"circulation_mean\":" << (samples > 0 ? circulation_sum / static_cast<sph::Real>(samples) : sph::Real(0))
+              << ",\"circulation_surface\":" << circulation_surface
               << ",\"st\":" << st
               << ",\"st_fft\":" << st_fft
               << ",\"u_mean\":" << u_mean
