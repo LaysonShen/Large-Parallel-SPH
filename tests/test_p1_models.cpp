@@ -300,6 +300,48 @@ void test_pressure_projection() {
     check(finite(particles.velocity[0]) && finite(particles.velocity[1]),
           "pressure projection keeps velocities finite");
 }
+void test_variable_smoothing_density() {
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0), sph::Vec3i(0, 0, 0));
+    sph::ParticleSet<B> particles;
+    particles.resize(2);
+    particles.position[0] = Vec3(0.2, 0.2, 0);
+    particles.position[1] = Vec3(0.3, 0.2, 0);
+    for (sph::Size i = 0; i < particles.size(); ++i) {
+        particles.velocity[i] = Vec3();
+        particles.mass[i] = Real(1);
+        particles.density[i] = Real(1);
+        particles.pressure[i] = Real(0);
+        particles.material[i] = sph::material_fluid;
+    }
+
+    sph::physics::SphSolver<B>::Params params;
+    params.dimension = 2;
+    params.h = Real(0.1);
+    params.rho0 = Real(1);
+    params.c0 = Real(10);
+    params.alpha = Real(0);
+    params.gravity = Vec3();
+    sph::physics::SphSolver<B> solver(domain, params);
+    solver.particles() = particles;
+    solver.set_smoothing_length({Real(0.05), Real(0.1)});
+    solver.update_density();
+
+    const Real h1 = Real(0.05);
+    const Real h2 = Real(0.1);
+    const Real hij = Real(0.5) * (h1 + h2);
+    const Real r = Real(0.1);
+    const sph::math::CubicSpline k1(h1, 2);
+    const sph::math::CubicSpline k2(h2, 2);
+    const sph::math::CubicSpline k12(hij, 2);
+    const Real expected0 = k1.value(Real(0)) + k12.value(r);
+    const Real expected1 = k2.value(Real(0)) + k12.value(r);
+    check(std::fabs(particles.density[0] - expected0) <
+              Real(1e-10) * std::fabs(expected0),
+          "variable-h density uses h_i for self term");
+    check(std::fabs(particles.density[1] - expected1) <
+              Real(1e-10) * std::fabs(expected1),
+          "variable-h density uses pair mean h_ij");
+}
 void test_incompressible_projection() {
     const Real length = Real(0.8);
     const Real spacing = Real(0.05);
@@ -2587,6 +2629,7 @@ int main() {
     test_force_history();
     test_aerodynamic_metrics();
     test_pressure_projection();
+    test_variable_smoothing_density();
     test_incompressible_projection();
     test_incompressible_solver_step();
     test_grid_incompressible_projection();

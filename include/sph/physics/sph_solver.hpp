@@ -185,6 +185,18 @@ public:
         density_step_ = 0;
     }
 
+    void set_smoothing_length(const std::vector<Real>& values) {
+        if (values.size() != particles_.count) return;
+        Backend::resize(smoothing_length_, particles_.count);
+        backend::HostBuffer<Backend, Real> buffer(smoothing_length_, true);
+        for (Size i = 0; i < values.size(); ++i) buffer[i] = values[i];
+    }
+
+    void update_density() {
+        rebuild_cells();
+        compute_density_summation();
+    }
+
     void step(Real dt) {
         elapsed_time_ += dt;
         if (params_.incompressible_projection) {
@@ -417,9 +429,14 @@ private:
         const Real h = params_.h;
         const int dimension = params_.dimension;
         const bool ghost_fluid = params_.ghost_fluid_boundary;
+        if (smoothing_length_.size() != particles_.count) {
+            Backend::resize(smoothing_length_, particles_.count);
+            Backend::fill(smoothing_length_, h);
+        }
+        const RealView smoothing = smoothing_length_;
 
         Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
-            const math::CubicSpline kernel(h, dimension);
+            const math::CubicSpline kernel(smoothing(i), dimension);
             const Vec3 pi = pos(i);
             Real rho = mass(i) * kernel.value(Real(0));
 
@@ -436,8 +453,11 @@ private:
                 }
                 const Vec3 r = domain.minimum_image(pi - pos(jj));
                 const Real rn = norm(r);
-                if (rn < kernel.support_radius()) {
-                    rho += mass(jj) * kernel.value(rn);
+                const Real hij = Real(0.5) *
+                    (smoothing(i) + smoothing(jj));
+                const math::CubicSpline pair_kernel(hij, dimension);
+                if (rn < pair_kernel.support_radius()) {
+                    rho += mass(jj) * pair_kernel.value(rn);
                 }
             });
             if (ghost_fluid && material(i) == material_fluid) {
@@ -1291,6 +1311,7 @@ private:
     ParticleSet<Backend> particles_;
     neighbor::CellList<Backend> cells_;
     RealView strain_magnitude_;
+    RealView smoothing_length_;
     Vec3View velocity_delta_;
     Vec3View position_delta_;
     PressureProjectionResult last_projection_;
