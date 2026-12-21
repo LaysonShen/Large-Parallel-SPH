@@ -492,6 +492,10 @@ int main(int argc, char** argv) {
     scene.params.projection_force_center = center;
     scene.params.projection_force_radius = region_radius;
     scene.params.xsph_strength = xsph;
+    scene.params.ghost_fluid_boundary =
+        env_int("SPH_GHOST_FLUID", 0) != 0;
+    scene.params.particle_shifting =
+        env_real("SPH_SHIFTING", 0);
     scene.params.density_diffusion =
         env_real("SPH_DENSITY_DIFFUSION", 0);
     scene.params.implicit_pressure_preconditioner =
