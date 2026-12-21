@@ -90,7 +90,11 @@ HydrodynamicForce boundary_hydrodynamic_force(
             if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
             const Vec3 grad = kernel.gradient(r);
             const Real rhoi = density[i] > rho_floor ? density[i] : rho_floor;
-            const Real rhoj = density[j] > rho_floor ? density[j] : rho_floor;
+            const Real rhoj = material[j] == material_boundary
+                                  ? rhoi
+                                  : (density[j] > rho_floor
+                                         ? density[j]
+                                         : rho_floor);
             const Real pressure_term =
                 use_boundary_pressure
                     ? pressure[i] / (rhoi * rhoi) +
@@ -123,6 +127,55 @@ HydrodynamicForce boundary_hydrodynamic_force(
     return total;
 }
 
+template <class Backend>
+void extrapolate_boundary_pressure(
+        ParticleSet<Backend>& particles, const neighbor::CellList<Backend>& cells,
+        const Domain& domain, Real h, int dimension,
+        const BoundaryRegion* region = nullptr) {
+    const Size n = particles.local_count;
+    if (n == 0) return;
+    neighbor::HostCellList host_cells(cells);
+    typename ParticleSet<Backend>::Vec3View position_view = particles.position;
+    typename ParticleSet<Backend>::RealView pressure_view = particles.pressure;
+    typename ParticleSet<Backend>::RealView mass_view = particles.mass;
+    typename ParticleSet<Backend>::RealView density_view = particles.density;
+    typename ParticleSet<Backend>::IndexView material_view = particles.material;
+    backend::HostBuffer<Backend, Vec3> position(position_view, false);
+    backend::HostBuffer<Backend, Real> pressure(pressure_view, true);
+    backend::HostBuffer<Backend, Real> mass(mass_view, false);
+    backend::HostBuffer<Backend, Real> density(density_view, false);
+    backend::HostBuffer<Backend, Index> material(material_view, false);
+
+    const math::CubicSpline kernel(h, dimension);
+    const Real support = kernel.support_radius();
+    const Real rho_floor = Real(1e-6);
+    std::vector<Real> sum(n, Real(0));
+    std::vector<Real> weight(n, Real(0));
+    for (Size i = 0; i < n; ++i) {
+        if (material[i] != material_boundary) continue;
+        if (region && region->enabled) {
+            const Vec3 offset =
+                domain.minimum_image(position[i] - region->center);
+            if (norm2(offset) > region->radius * region->radius) continue;
+        }
+        const Vec3 pi = position[i];
+        host_cells.for_neighbors(i, pi, [&](Index jindex) {
+            const Size j = static_cast<Size>(jindex);
+            if (j >= n || material[j] != material_fluid) return;
+            const Vec3 r = domain.minimum_image(pi - position[j]);
+            const Real rn = norm(r);
+            if (rn >= support) return;
+            const Real rhoj = density[j] > rho_floor ? density[j] : rho_floor;
+            const Real w = kernel.value(rn) * mass[j] / rhoj;
+            sum[i] += pressure[j] * w;
+            weight[i] += w;
+        });
+    }
+    for (Size i = 0; i < n; ++i) {
+        if (material[i] != material_boundary) continue;
+        if (weight[i] > Real(1e-30)) pressure[i] = sum[i] / weight[i];
+    }
+}
 SPH_HD inline Real drag_coefficient(const Vec3& force, Real density,
                                    Real speed, Real area) {
     const Real denominator = density * speed * speed * area;

@@ -536,6 +536,8 @@ int main(int argc, char** argv) {
     const sph::Real adapt_threshold =
         env_real("SPH_ADAPT_THRESHOLD", sph::Real(0.05));
     const int adapt_step = env_int("SPH_ADAPT_STEP", 50);
+    const bool boundary_pressure =
+        env_int("SPH_BOUNDARY_PRESSURE", 0) != 0;
     const int adapt_levels = std::max(1, env_int("SPH_ADAPT_LEVELS", 1));
     const sph::Real kutta_relax =
         env_real("SPH_KUTTA_RELAX", sph::Real(0.05));
@@ -909,11 +911,16 @@ int main(int argc, char** argv) {
         }
 
 
+        if (boundary_pressure) {
+            sph::physics::extrapolate_boundary_pressure(
+                solver.particles(), solver.cells(), solver.domain(), h, 2,
+                &region);
+        }
         const sph::physics::HydrodynamicForce force =
             sph::physics::boundary_hydrodynamic_force<Backend>(
                 solver.particles(), solver.cells(), solver.domain(), h, 2,
                 viscosity, sph::math::ViscosityScheme::Standard, center,
-                nullptr, &region, false);
+                nullptr, &region, boundary_pressure);
         const sph::Vec3 body_force = solver.last_projection().body_force;
         const sph::Vec3 body_moment = solver.last_projection().body_moment;
         const sph::Real reference_speed = std::max(u_mean, sph::Real(1e-6));
