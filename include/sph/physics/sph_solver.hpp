@@ -1102,7 +1102,6 @@ private:
                 delta(i) = Vec3();
                 return;
             }
-            const math::CubicSpline kernel_i(smoothing(i), dimension);
             const Vec3 pi = pos(i);
             const Vec3 vi = vel(i);
             Vec3 value;
@@ -1157,7 +1156,6 @@ private:
                 delta(i) = Vec3();
                 return;
             }
-            const math::CubicSpline kernel_i(smoothing(i), dimension);
             const Vec3 pi = pos(i);
             Vec3 gradient;
             cells.for_neighbors(i, pi, [&](Index j) {
@@ -1187,6 +1185,11 @@ private:
     void update_turbulence(Real dt) {
         const Size n = particles_.local_count;
         if (n == 0) return;
+        if (smoothing_length_.size() != particles_.count) {
+            Backend::resize(smoothing_length_, particles_.count);
+            Backend::fill(smoothing_length_, params_.h);
+        }
+        const RealView smoothing = smoothing_length_;
         const Vec3View pos = particles_.position;
         const RealView mass = particles_.mass;
         const RealView density = particles_.density;
@@ -1198,7 +1201,6 @@ private:
         const RealView strain = strain_magnitude_;
         const neighbor::CellList<Backend> cells = cells_;
         const Domain domain = domain_;
-        const Real h = params_.h;
         const int dimension = params_.dimension;
         const Real molecular = params_.kinematic_viscosity;
         const Real sigma_k = params_.turbulence_sigma_k;
@@ -1213,7 +1215,6 @@ private:
 
         Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
             if (material(i) == material_boundary) return;
-            const math::CubicSpline kernel(h, dimension);
             const Vec3 pi = pos(i);
             Real kk = tke(i) > Real(1e-8) ? tke(i) : Real(1e-8);
             Real ee = epsilon(i) > Real(1e-10) ? epsilon(i) : Real(1e-10);
@@ -1262,12 +1263,16 @@ private:
                 const Size jj = Size(j);
                 const Vec3 r = domain.minimum_image(pi - pos(jj));
                 const Real rn = norm(r);
-                if (rn <= Real(1e-12) || rn >= kernel.support_radius()) return;
-                const Vec3 grad = kernel.gradient(r);
+                const Real hij = Real(0.5) *
+                    (smoothing(i) + smoothing(jj));
+                const math::CubicSpline kernel_ij(hij, dimension);
+                if (rn <= Real(1e-12) ||
+                    rn >= kernel_ij.support_radius()) return;
+                const Vec3 grad = kernel_ij.gradient(r);
                 const Real rhoj = density(jj) > rho_floor ? density(jj) : rho_floor;
                 const Real volume = mass(jj) / rhoj;
                 const Real laplace =
-                    dot(r, grad) / (rn * rn + Real(0.01) * h * h);
+                    dot(r, grad) / (rn * rn + Real(0.01) * hij * hij);
                 diffusion_k += volume * gamma_k * (kk - tke(jj)) * laplace;
                 diffusion_e += volume * gamma_e * (ee - epsilon(jj)) * laplace;
                 diffusion_o += volume * gamma_o * (oo - omega(jj)) * laplace;
