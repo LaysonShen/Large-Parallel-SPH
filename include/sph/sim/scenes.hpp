@@ -11,6 +11,7 @@
 #include "sph/core/vec3.hpp"
 #include "sph/data/particle_set.hpp"
 #include "sph/io/config.hpp"
+#include "sph/io/particle_file.hpp"
 #include "sph/physics/sph_solver.hpp"
 #include "sph/preprocess/adaptive_lattice.hpp"
 #include "sph/preprocess/geometry.hpp"
@@ -414,6 +415,15 @@ Scene<Backend> make_naca0012_flow(const io::Config& cfg) {
         const Real refine_radius = cfg.real("refinement_radius", Real(2) * chord);
         const Real boundary_layer_thickness =
             cfg.real("boundary_layer_thickness", Real(0.1) * chord);
+        const Real boundary_layer_growth =
+            std::max(Real(1.01), cfg.real("boundary_layer_growth", Real(1.2)));
+        const Real wall_spacing = std::max(
+            Real(1e-9), cfg.real("wall_spacing", Real(1e-5)));
+        const Real wall_tangential_spacing = std::max(
+            Real(1e-9), cfg.real("wall_tangential_spacing",
+                                 std::max(spacing, Real(1e-3))));
+        const Size max_particles = static_cast<Size>(
+            std::max(0, cfg.integer("max_particles", 200000)));
         const Real wake_length = cfg.real("wake_length", Real(4) * chord);
         const Real wake_half_width =
             cfg.real("wake_half_width", Real(0.6) * chord);
@@ -433,19 +443,16 @@ Scene<Backend> make_naca0012_flow(const io::Config& cfg) {
         };
         auto exclude = [&](const Vec3& p) {
             return detail::inside_naca0012(
-                p, leading_edge, chord, rotation, Real(0));
+                       p, leading_edge, chord, rotation, Real(0)) ||
+                   surface_distance(p) < boundary_layer_thickness;
         };
         auto target_spacing = [&](const Vec3& p) {
             Real target = far_spacing;
             const Real d = surface_distance(p);
             if (d <= refine_radius) {
-                target = spacing;
-                const Real bl = std::max(boundary_layer_thickness, spacing);
-                Real ratio = d / bl;
-                while (ratio > Real(1) && target < far_spacing) {
-                    target = std::min(far_spacing, Real(2) * target);
-                    ratio *= Real(0.5);
-                }
+                target = preprocess::graded_spacing(
+                    d, wall_spacing, boundary_layer_thickness,
+                    boundary_layer_growth, far_spacing);
             }
             const Vec3 local = detail::rotate_z(p - leading_edge, -rotation);
             if (local.x > chord && local.x < chord + wake_length &&
@@ -455,19 +462,35 @@ Scene<Backend> make_naca0012_flow(const io::Config& cfg) {
             return std::max(target, spacing);
         };
         auto near_solid = [&](const Vec3& p) {
-            return surface_distance(p) < refine_radius;
+            return surface_distance(p) <
+                   std::max(refine_radius, boundary_layer_thickness + spacing);
         };
+        const std::vector<preprocess::BoundaryLayerParticle2D> bl =
+            preprocess::generate_boundary_layer_2d(
+                profile, wall_spacing, boundary_layer_growth,
+                far_spacing, boundary_layer_thickness,
+                wall_tangential_spacing, max_particles);
+        const Size remaining = max_particles > bl.size()
+                                  ? max_particles - bl.size()
+                                  : Size(0);
         const std::vector<preprocess::AdaptiveCell2D> cells =
             preprocess::generate_adaptive_lattice_2d(
-                scene.domain, far_spacing, spacing, target_spacing,
-                exclude, near_solid);
+                scene.domain, far_spacing, std::max(spacing, wall_spacing),
+                target_spacing, exclude, near_solid, remaining);
 
         std::vector<Vec3> fluid_positions;
         std::vector<Real> fluid_masses;
         std::vector<Real> fluid_h;
-        fluid_positions.reserve(cells.size());
-        fluid_masses.reserve(cells.size());
-        fluid_h.reserve(cells.size());
+        fluid_positions.reserve(bl.size() + cells.size());
+        fluid_masses.reserve(bl.size() + cells.size());
+        fluid_h.reserve(bl.size() + cells.size());
+        for (Size i = 0; i < bl.size(); ++i) {
+            fluid_positions.push_back(bl[i].center);
+            fluid_masses.push_back(
+                rho0 * bl[i].normal_spacing * bl[i].tangential_spacing);
+            fluid_h.push_back(Real(2) * std::max(bl[i].normal_spacing,
+                                               bl[i].tangential_spacing));
+        }
         for (Size i = 0; i < cells.size(); ++i) {
             fluid_positions.push_back(cells[i].center);
             fluid_masses.push_back(rho0 * cells[i].dx * cells[i].dy);
@@ -518,12 +541,75 @@ Scene<Backend> make_naca0012_flow(const io::Config& cfg) {
     return scene;
 }
 template <class Backend>
+Scene<Backend> make_particle_file(const io::Config& cfg) {
+    const std::string path =
+        cfg.resolve_path(cfg.string("particle_file", std::string()));
+    if (path.empty()) {
+        throw std::runtime_error("particle_file scene requires particle_file");
+    }
+    const io::ParticleFileData data = io::read_particle_file(path);
+    std::vector<Vec3> fluid_positions;
+    std::vector<Vec3> fluid_velocities;
+    std::vector<Real> fluid_masses;
+    std::vector<Real> fluid_h;
+    std::vector<Vec3> boundary_positions;
+    std::vector<Real> boundary_masses;
+    std::vector<Real> boundary_h;
+    Vec3 lo = data.position.front();
+    Vec3 hi = data.position.front();
+    Real max_h = Real(0);
+    for (Size i = 0; i < data.position.size(); ++i) {
+        const Vec3 p = data.position[i];
+        lo.x = std::min(lo.x, p.x); lo.y = std::min(lo.y, p.y); lo.z = std::min(lo.z, p.z);
+        hi.x = std::max(hi.x, p.x); hi.y = std::max(hi.y, p.y); hi.z = std::max(hi.z, p.z);
+        const Real h = data.smoothing_length[i];
+        max_h = std::max(max_h, h);
+        if (data.material[i] == material_boundary) {
+            boundary_positions.push_back(p);
+            boundary_masses.push_back(data.mass[i]);
+            boundary_h.push_back(h);
+        } else {
+            fluid_positions.push_back(p);
+            fluid_velocities.push_back(i < data.velocity.size() ? data.velocity[i] : Vec3());
+            fluid_masses.push_back(data.mass[i]);
+            fluid_h.push_back(h);
+        }
+    }
+    Scene<Backend> scene;
+    const Vec3 configured_lo = cfg.vec3("domain_min", lo);
+    const Vec3 configured_hi = cfg.vec3("domain_max", hi);
+    scene.domain = Domain(configured_lo, configured_hi,
+                          cfg.vec3i("periodic", Vec3i(0, 0, 0)));
+    const Real rho0 = cfg.real("rho0", Real(1.225));
+    scene.particles = preprocess::build_graded_particles<Backend>(
+        fluid_positions, fluid_masses, fluid_h,
+        boundary_positions, boundary_masses, boundary_h,
+        rho0, &scene.smoothing_lengths);
+    {
+        backend::HostBuffer<Backend, Vec3> velocity(
+            scene.particles.velocity, true);
+        for (Size i = 0; i < fluid_velocities.size(); ++i) {
+            velocity[i] = fluid_velocities[i];
+        }
+    }
+    const Real extent_z = hi.z - lo.z;
+    const Real extent_xy = std::max(hi.x - lo.x, hi.y - lo.y);
+    const int inferred_dimension =
+        extent_z <= Real(1e-10) * std::max(Real(1), extent_xy) ? 2 : 3;
+    const int dimension = cfg.integer("dimension", inferred_dimension);
+    detail::configure_params(scene, cfg, dimension,
+                             max_h > Real(0) ? max_h : Real(1e-3), rho0);
+    if (!cfg.has("gravity")) scene.params.gravity = Vec3();
+    return scene;
+}
+template <class Backend>
 Scene<Backend> make_scene(const io::Config& cfg) {
     const std::string name = cfg.string("scene", "dam_break");
     if (name == "dam_break") return make_dam_break<Backend>(cfg);
     if (name == "sphere_obstacle") return make_sphere_obstacle<Backend>(cfg);
     if (name == "cylinder_flow") return make_cylinder_flow<Backend>(cfg);
     if (name == "naca0012_flow") return make_naca0012_flow<Backend>(cfg);
+    if (name == "particle_file") return make_particle_file<Backend>(cfg);
     throw std::runtime_error("unknown scene '" + name + "'");
 }
 

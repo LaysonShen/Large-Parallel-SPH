@@ -437,9 +437,19 @@ public:
             global_amax = communicator_->allreduce_max(amax);
         }
 
-        const Real dt_v = params_.cfl * params_.h / (params_.c0 + global_vmax);
+        Real h_eff = params_.h;
+        if (n > 0 && smoothing_length_.size() == particles_.count) {
+            const RealView smoothing = smoothing_length_;
+            Real negative_min = Backend::template max<Real>(
+                n, SPH_DEVICE_LAMBDA(Size i) { return -smoothing(i); });
+            if (communicator_) {
+                negative_min = communicator_->allreduce_max(negative_min);
+            }
+            if (-negative_min > Real(0)) h_eff = -negative_min;
+        }
+        const Real dt_v = params_.cfl * h_eff / (params_.c0 + global_vmax);
         const Real dt_a = global_amax > Real(0)
-                              ? params_.cfl * SPH_SQRT(params_.h / global_amax)
+                              ? params_.cfl * SPH_SQRT(h_eff / global_amax)
                               : dt_max;
         Real dt = dt_v < dt_a ? dt_v : dt_a;
         Real nu_effective = params_.kinematic_viscosity;
@@ -453,7 +463,7 @@ public:
         }
         if (nu_effective > Real(0)) {
             const Real dt_visc =
-                params_.cfl * params_.h * params_.h / nu_effective;
+                params_.cfl * h_eff * h_eff / nu_effective;
             if (dt_visc < dt) dt = dt_visc;
         }
         return dt < dt_max ? dt : dt_max;

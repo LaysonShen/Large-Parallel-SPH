@@ -22,6 +22,8 @@
 #include "sph/core/vec3.hpp"
 #include "sph/data/particle_set.hpp"
 #include "sph/io/cgns_writer.hpp"
+#include "sph/io/particle_file.hpp"
+#include "sph/preprocess/cgns_particleizer.hpp"
 #include "sph/io/checkpoint.hpp"
 #include "sph/linalg/iterative_solver.hpp"
 #include "sph/linalg/preconditioner.hpp"

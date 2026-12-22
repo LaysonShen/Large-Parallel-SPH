@@ -48,7 +48,24 @@ public:
     static Config from_file(const std::string& path) {
         std::ifstream in(path.c_str());
         if (!in) throw std::runtime_error("cannot open configuration file: " + path);
-        return parse(in);
+        Config cfg = parse(in);
+        cfg.source_path_ = path;
+        return cfg;
+    }
+
+    std::string source_directory() const {
+        const std::size_t slash = source_path_.find_last_of("/\\");
+        return slash == std::string::npos ? std::string()
+                                         : source_path_.substr(0, slash + 1);
+    }
+
+    std::string resolve_path(const std::string& value) const {
+        if (value.empty() || source_path_.empty()) return value;
+        if (value[0] == '/' || value[0] == '\\' ||
+            (value.size() > 1 && value[1] == ':')) {
+            return value;
+        }
+        return source_directory() + value;
     }
 
     static Config parse(std::istream& in) {
@@ -157,6 +174,7 @@ public:
 
 private:
     std::map<std::string, std::string> values_;
+    std::string source_path_;
 };
 
 } // namespace io

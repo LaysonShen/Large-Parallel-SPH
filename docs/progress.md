@@ -108,3 +108,8 @@ P1 的重点调整为 **离散格式、矩阵求解、湍流模型**，详见 [`
 
 - 粒子布点与 50c 远场：新增 `adaptive_lattice.hpp` 的分级四叉树布点，NACA0012 场景支持 `graded_lattice`、`far_field_radius`、`boundary_layer_thickness`、`wake_spacing`、`wake_length` 等参数；远场扩展到 50c，物面附面层和尾迹区局部加密。出口改为回收至入口并重置密度/压力，物面轮廓改为按弧长均匀重采样，修复了出口粒子堆积（密度 1000→17000）和边界粒子过密。50c、1568 粒子的 20 步 8 进程测试耗时约 5.5s，`max_density_error≈2.4e-5`、`divergence_after≈1e-8`；16,349 粒子的分级算例 10 步稳定，`max_density_error≈2e-3`。
 - 动态负载均衡：`distributed_simulation.hpp` 增加多轮相邻 slab 迁移直到粒子落到正确 owner，新增 `rank_min/rank_max/rank_imbalance` 历史列；4096/65536-bin 直方图均衡下，每 2 步重平衡后典型不均衡度约 0.12–0.26，明显低于初始 0.55–0.66。variable-h 已在 ghost/migration 中保留并用于密度/加速度；强 h 比下的 variable-h 压力投影仍不稳定，当前压力投影保持全局 h，后续需引入一致的 variable-h 散度/Laplacian 重归一化。
+
+- 壁面法向分级与预算：`adaptive_lattice.hpp` 新增 `graded_spacing`，`scenes.hpp` 支持 `wall_spacing`、`boundary_layer_growth`（默认 1.2）和 `max_particles` 上限。探测结果：`wall_spacing=1e-3`、附面层厚度 `5e-3` 时约 35,433 粒子；`wall_spacing=1e-4` 即使附面层厚度仅 `5e-3` 也会触及 200,000 粒子上限。若 1E-7k 指 1e-4 场景单位，首层已接近 8 进程 CPU 的可行边界；若指 1e-7 场景单位，则粒子数和时间步都将不可行，需要壁面模型或更窄的局部加密带。
+
+- CGNS 网格粒子化与 cfg 工作流：新增 `include/sph/io/particle_file.hpp`、`include/sph/preprocess/cgns_particleizer.hpp`、`particle_file` scene 及 `sph-sim run <case>` / `sph-sim particleize <case>`。工作流先检查同名 `.cfg`；不存在则调用同名 `.cgns` 粒子化；两者都不存在时报错。提供的 `examples/naca0012/naca0012_897x257_unstr.cgns`（ADF，2D 非结构）转换出 229,376 个流体粒子和 1,920 个边界粒子，BC 为 Wall + 三个 Farfield；自动按弦长/40 重采样后为 91,939 个流体粒子。`h` 对比度默认限制为 8 倍中位数。
+- 性能阻塞：该网格的单元尺度跨约三个数量级，`h` 对比度仍然很大；用 8 MPI 或单 MPI 运行 1 步都在 watchdog 内未完成。原因是全局邻居搜索使用最大 `h`，壁面高密度区会产生极多候选邻居；下一步必须实现按粒子 `h` 分桶的层次邻居搜索，才能把 10000 步 CGNS 基准变成可运行。

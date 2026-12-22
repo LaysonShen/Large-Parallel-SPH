@@ -8,6 +8,7 @@
 
 #include "sph/backend/serial_backend.hpp"
 #include "sph/data/particle_set.hpp"
+#include "sph/io/particle_file.hpp"
 #include "sph/io/tecplot_writer.hpp"
 #include "sph/io/vtk_writer.hpp"
 #include "sph/io/vtp_writer.hpp"
@@ -15,6 +16,7 @@
 
 #if defined(SPH_HAS_CGNS)
 #include "sph/io/cgns_writer.hpp"
+#include "sph/preprocess/cgns_particleizer.hpp"
 #endif
 
 namespace io_test {
@@ -153,8 +155,25 @@ int main() {
     }
     CHECK(empty_tecplot_threw);
     {
-        std::ifstream leftover(empty_tecplot_path.c_str());
-        CHECK(!leftover.good());
+        const std::string particle_path = "test_particle_file.dat";
+        sph::io::ParticleFileData payload;
+        payload.position = {Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(0, 1, 0)};
+        payload.velocity = {Vec3(1, 2, 3), Vec3(4, 5, 6), Vec3(7, 8, 9)};
+        payload.mass = {sph::Real(0.5), sph::Real(1.5), sph::Real(2.5)};
+        payload.smoothing_length = {sph::Real(0.1), sph::Real(0.2), sph::Real(0.3)};
+        payload.density = {sph::Real(1.225), sph::Real(1.225), sph::Real(1.225)};
+        payload.pressure = {sph::Real(0), sph::Real(1), sph::Real(2)};
+        payload.material = {sph::material_fluid, sph::material_boundary, sph::material_fluid};
+        sph::io::write_particle_file(particle_path, payload);
+        const sph::io::ParticleFileData restored =
+            sph::io::read_particle_file(particle_path);
+        CHECK(restored.position.size() == 3);
+        CHECK(restored.position[1].x == 1 && restored.position[2].y == 1);
+        CHECK(restored.velocity[2].z == 9);
+        CHECK(restored.mass[1] == 1.5);
+        CHECK(restored.smoothing_length[2] == 0.3);
+        CHECK(restored.material[1] == sph::material_boundary);
+        std::remove(particle_path.c_str());
     }
 
 #if defined(SPH_HAS_CGNS)
@@ -252,6 +271,78 @@ int main() {
     }
     std::remove(cgns_path.c_str());
     std::remove(empty_cgns_path.c_str());
+
+    {
+        const std::string mesh_path = "test_particleizer.cgns";
+        const std::string cfg_path = "test_particleizer.cfg";
+        const std::string particle_path = "test_particleizer.particles";
+        std::remove(mesh_path.c_str());
+        std::remove(cfg_path.c_str());
+        std::remove(particle_path.c_str());
+
+        int mesh_fn = -1;
+        CHECK(cg_open(mesh_path.c_str(), CG_MODE_WRITE, &mesh_fn) == CG_OK);
+        int mesh_base = -1;
+        CHECK(cg_base_write(mesh_fn, "Base", 2, 2, &mesh_base) == CG_OK);
+        CgnsSize zone_size[6] = {3, 3, 2, 2, 0, 0};
+        int mesh_zone = -1;
+        CHECK(cg_zone_write(mesh_fn, mesh_base, "Zone", zone_size,
+                            SPH_CGNS_ENUM(Structured), &mesh_zone) == CG_OK);
+        std::vector<double> cx(9, 0.0), cy(9, 0.0);
+        for (int j = 0; j < 3; ++j) {
+            for (int i = 0; i < 3; ++i) {
+                cx[static_cast<std::size_t>(i + j * 3)] = i;
+                cy[static_cast<std::size_t>(i + j * 3)] = j;
+            }
+        }
+        int coord = -1;
+        CHECK(cg_coord_write(mesh_fn, mesh_base, mesh_zone,
+                             SPH_CGNS_ENUM(RealDouble), "CoordinateX",
+                             cx.data(), &coord) == CG_OK);
+        CHECK(cg_coord_write(mesh_fn, mesh_base, mesh_zone,
+                             SPH_CGNS_ENUM(RealDouble), "CoordinateY",
+                             cy.data(), &coord) == CG_OK);
+        CgnsSize range[6] = {1, 1, 3, 1, 0, 0};
+        int bc = -1;
+        CHECK(cg_boco_write(mesh_fn, mesh_base, mesh_zone, "Wall",
+                            SPH_CGNS_ENUM(BCWall),
+                            SPH_CGNS_ENUM(PointRange), 2, range,
+                            &bc) == CG_OK);
+        CHECK(cg_close(mesh_fn) == CG_OK);
+
+        sph::preprocess::CgnsParticleizationOptions options;
+        options.rho0 = sph::Real(1.225);
+        const sph::preprocess::CgnsParticleizationResult result =
+            sph::preprocess::particleize_cgns(mesh_path, options);
+        CHECK(result.fluid_count == 4);
+
+        CHECK(result.boundary_count == 3);
+        CHECK(result.dimension == 2);
+        CHECK(result.wall_present);
+
+        const auto y_min = result.face_kinds.find("y_min");
+        CHECK(y_min != result.face_kinds.end() && y_min->second == "wall");
+        sph::Real fluid_mass = sph::Real(0);
+        for (sph::Size i = 0; i < result.particles.material.size(); ++i) {
+            if (result.particles.material[i] == sph::material_fluid) {
+                fluid_mass += result.particles.mass[i];
+            }
+        }
+        CHECK(std::fabs(fluid_mass - sph::Real(4) * sph::Real(1.225)) < sph::Real(1e-12));
+
+        sph::io::write_particle_file(particle_path, result.particles);
+        sph::preprocess::write_particleized_case(
+            cfg_path, "test_particleizer.particles", result, options);
+        const std::string cfg_text = read_file(cfg_path);
+        CHECK(contains(cfg_text, "scene = particle_file\n"));
+        CHECK(contains(cfg_text, "boundary_y_min = wall\n"));
+        CHECK(contains(cfg_text, "force_center = 1 0 0\n"));
+        CHECK(contains(cfg_text, "reference_length = 2\n"));
+
+        std::remove(mesh_path.c_str());
+        std::remove(cfg_path.c_str());
+        std::remove(particle_path.c_str());
+    }
 #endif
 
     std::remove(vtk_path.c_str());

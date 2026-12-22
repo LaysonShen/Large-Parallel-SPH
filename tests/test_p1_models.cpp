@@ -616,6 +616,52 @@ void test_adaptive_lattice_and_polyline() {
     check(area > Real(3) && area < Real(4),
           "adaptive lattice cell area remains bounded");
     check(excluded_ok, "adaptive lattice excludes the solid interior");
+    check(std::fabs(sph::preprocess::graded_spacing(
+              Real(0), Real(1e-3), Real(0.01), Real(1.2), Real(0.4)) -
+              Real(1e-3)) < Real(1e-12),
+          "grading keeps the first-layer spacing in the boundary layer");
+    check(std::fabs(sph::preprocess::graded_spacing(
+              Real(0.012), Real(1e-3), Real(0.01), Real(1.2), Real(0.4)) -
+              Real(1.2e-3)) < Real(1e-12),
+          "grading grows by the requested 1.2 factor");
+    const std::vector<Vec3> square = {
+        Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(1, 1, 0), Vec3(0, 1, 0)};
+    const std::vector<sph::preprocess::BoundaryLayerParticle2D> bl =
+        sph::preprocess::generate_boundary_layer_2d(
+            square, Real(1e-3), Real(1.2), Real(0.02), Real(0.01),
+            Real(0.1), 2000);
+    check(!bl.empty(), "boundary-layer generator creates particles");
+    check(std::fabs(bl.front().normal_spacing - Real(1e-3)) <
+              Real(1e-12),
+          "boundary layer starts at the requested first-layer spacing");
+    bool outside = true;
+    Real previous = Real(0);
+    bool monotone = true;
+    for (sph::Size i = 0; i < bl.size(); ++i) {
+        const Vec3 p = bl[i].center;
+        if (p.x > Real(1e-12) && p.x < Real(1) - Real(1e-12) &&
+            p.y > Real(1e-12) && p.y < Real(1) - Real(1e-12)) {
+            outside = false;
+        }
+        if (bl[i].normal_spacing + Real(1e-12) < previous) monotone = false;
+        previous = bl[i].normal_spacing;
+    }
+    check(outside, "boundary-layer particles stay outside the solid");
+    check(monotone, "boundary-layer normal spacing grows monotonically");
+    const std::vector<sph::preprocess::BoundaryLayerParticle2D> bl_capped =
+        sph::preprocess::generate_boundary_layer_2d(
+            square, Real(1e-3), Real(1.2), Real(0.02), Real(0.01),
+            Real(0.1), 10);
+    check(bl_capped.size() <= 10,
+          "boundary-layer generator respects the particle cap");
+    const std::vector<sph::preprocess::AdaptiveCell2D> capped =
+        sph::preprocess::generate_adaptive_lattice_2d(
+            domain, Real(1), Real(0.01),
+            [](const Vec3&) { return Real(0.01); },
+            [](const Vec3&) { return false; },
+            [](const Vec3&) { return false; }, 50);
+    check(capped.size() <= 50,
+          "adaptive lattice respects the particle-count cap");
 
     const std::vector<Vec3> polyline = {
         Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(1, 1, 0)};

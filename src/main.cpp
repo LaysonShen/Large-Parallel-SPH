@@ -1,3 +1,4 @@
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -58,7 +59,8 @@ void usage() {
     std::cout
         << "Large-Parallel-SPH 0.1.0\n"
         << "usage:\n"
-        << "  sph-sim run <config.cfg>   run a simulation from a configuration file\n"
+        << "  sph-sim run <case>        run <case>.cfg, or particleize <case>.cgns first\n"
+        << "  sph-sim particleize <case> convert <case>.cgns to <case>.cfg\n"
         << "  sph-sim info              show the compiled backend\n"
         << "  sph-sim --help            this message\n";
 }
@@ -294,6 +296,69 @@ int run(const std::string& path) {
     return 0;
 }
 
+bool file_exists(const std::string& path) {
+    std::ifstream in(path.c_str());
+    return in.good();
+}
+
+std::string lower_copy(std::string value) {
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        value[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(value[i])));
+    }
+    return value;
+}
+
+std::string ensure_case(const std::string& input) {
+    std::string base = input;
+    const std::string lower = lower_copy(input);
+    if (lower.size() >= 4 && lower.substr(lower.size() - 4) == ".cfg") {
+        base = input.substr(0, input.size() - 4);
+    } else if (lower.size() >= 5 && lower.substr(lower.size() - 5) == ".cgns") {
+        base = input.substr(0, input.size() - 5);
+    }
+    const std::string cfg_path = base + ".cfg";
+    const std::string cgns_path = base + ".cgns";
+    if (!file_exists(cfg_path)) {
+        if (!file_exists(cgns_path)) {
+            throw std::runtime_error(
+                "neither SPH domain file '" + cfg_path +
+                "' nor CGNS mesh '" + cgns_path + "' exists");
+        }
+        sph::comm::MpiComm communicator;
+        if (communicator.rank() == 0) {
+            sph::preprocess::CgnsParticleizationOptions options;
+            options.rho0 = sph::Real(1.225);
+            options.resample_spacing = sph::Real(-1);
+            const sph::preprocess::CgnsParticleizationResult result =
+                sph::preprocess::particleize_cgns(cgns_path, options);
+            const std::string particle_path = base + ".particles";
+            sph::io::write_particle_file(particle_path, result.particles);
+            std::string particle_name = particle_path;
+            const std::size_t slash = particle_name.find_last_of("/\\");
+            if (slash != std::string::npos) particle_name = particle_name.substr(slash + 1);
+            sph::preprocess::write_particleized_case(
+                cfg_path, particle_name, result, options);
+            std::cout << "particleized " << cgns_path << " -> " << cfg_path
+                      << " (" << result.fluid_count << " fluid, "
+                      << result.boundary_count << " boundary particles)\n";
+            for (std::size_t i = 0; i < result.boundary_labels.size(); ++i) {
+                std::cout << "  BC " << result.boundary_labels[i] << "\n";
+            }
+        }
+        communicator.barrier();
+    }
+    return cfg_path;
+}
+
+int run_case(const std::string& input) {
+    return run(ensure_case(input));
+}
+
+int particleize_case(const std::string& input) {
+    const std::string cfg = ensure_case(input);
+    std::cout << "SPH domain ready: " << cfg << "\n";
+    return 0;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -318,13 +383,25 @@ int main(int argc, char** argv) {
                   << "physics: weakly compressible SPH\n";
         return 0;
     }
+    if (command == "particleize") {
+        if (argc < 3) {
+            std::cerr << "error: particleize needs a CGNS file or case name\n";
+            return 2;
+        }
+        try {
+            return particleize_case(argv[2]);
+        } catch (const std::exception& e) {
+            std::cerr << "error: " << e.what() << '\n';
+            return 1;
+        }
+    }
     if (command == "run") {
         if (argc < 3) {
             std::cerr << "error: run needs a configuration file\n";
             return 2;
         }
         try {
-            return run(argv[2]);
+            return run_case(argv[2]);
         } catch (const std::exception& e) {
             std::cerr << "error: " << e.what() << '\n';
             return 1;
