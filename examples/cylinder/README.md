@@ -9,4 +9,5 @@ Run from the repository root with 8 MPI ranks:
 
 The case uses dynamic boundary particle density (`dynamic_boundary_density = true`),
 minimum separation, XSPH/shifting, continuity density and far-field sponge.
-Outputs are written to `log\wc_cylinder_dbp_nobp_out` (history.csv and merged CGNS frames).
+Outputs are written to `log\wc_cylinder_dbp_10000_out` (history.csv and merged CGNS frames).
+
