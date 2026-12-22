@@ -99,6 +99,7 @@ public:
         bool implicit_pressure;
         bool clamp_negative_pressure;
         bool boundary_pressure_extrapolation;
+        bool dynamic_boundary_density;
         bool incompressible_projection;
         Real projection_relaxation;
         bool kutta_mode_constraint;
@@ -149,6 +150,7 @@ public:
               dg_velocity(), implicit_pressure(false),
               clamp_negative_pressure(false),
               boundary_pressure_extrapolation(false),
+              dynamic_boundary_density(false),
               incompressible_projection(false),
               projection_relaxation(Real(1)),
               kutta_mode_constraint(false),
@@ -585,7 +587,10 @@ private:
         const bool mls_correction = params_.mls_correction;
 
         Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
-            if (material(i) == material_boundary) return;
+            if (material(i) == material_boundary &&
+                !params_.dynamic_boundary_density) {
+                return;
+            }
 
             const math::CubicSpline kernel(h, dimension);
             const Vec3 pi = pos(i);
