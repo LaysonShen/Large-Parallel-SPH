@@ -679,7 +679,7 @@ int main(int argc, char** argv) {
     const sph::Real freestream =
         scales.nondimensional_velocity(sph::to_si_velocity(sph::Real(1), units));
     const sph::Real spacing = input_length("SPH_SPACING", sph::Real(0.025));
-    const sph::Real h = sph::Real(2) * spacing;
+    const sph::Real h = env_real("SPH_H_FACTOR", sph::Real(2)) * spacing;
     const sph::Real grid_spacing = scales.nondimensional_length(
         sph::to_si_length(
             env_real("SPH_GRID", env_real("SPH_SPACING", sph::Real(0.025))),
@@ -911,7 +911,8 @@ int main(int argc, char** argv) {
 
     scene.params.kutta_penalty = kutta_penalty;
     scene.params.kinematic_viscosity = viscosity;
-    scene.params.incompressible_projection = true;
+    scene.params.incompressible_projection =
+        env_int("SPH_INCOMPRESSIBLE", 1) != 0;
     scene.params.grid_projection =
         env_int("SPH_GRID_PROJECTION", 0) != 0;
     scene.params.projection_grid_spacing = grid_spacing;
@@ -943,6 +944,16 @@ int main(int argc, char** argv) {
         env_real("SPH_SHIFTING", 0);
     scene.params.density_diffusion =
         env_real("SPH_DENSITY_DIFFUSION", 0);
+    scene.params.minimum_separation =
+        input_length("SPH_MIN_SEP", sph::Real(0));
+    scene.params.clamp_negative_pressure =
+        env_int("SPH_CLAMP_NEGATIVE_PRESSURE", 0) != 0;
+    scene.params.outlet_sponge =
+        env_int("SPH_OUTLET_SPONGE", 0) != 0;
+    scene.params.outlet_sponge_width =
+        input_length("SPH_OUTLET_SPONGE_WIDTH", sph::Real(0.1));
+    scene.params.outlet_sponge_strength =
+        env_real("SPH_OUTLET_SPONGE_STRENGTH", sph::Real(10));
     scene.params.implicit_pressure_preconditioner =
         sph::linalg::PreconditionerKind::Jacobi;
     scene.params.implicit_pressure_options.relative_tolerance = sph::Real(1e-8);
