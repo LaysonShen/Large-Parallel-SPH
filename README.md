@@ -461,6 +461,31 @@ $env:SPH_WARMUP="100"
 
 可调参数：`SPH_SCENE`、`SPH_SPACING`、`SPH_GRID`、`SPH_DT`、`SPH_STEPS`、`SPH_WARMUP`、`SPH_XSPH`、`SPH_ALPHA`、`SPH_VISCOSITY`、`SPH_GRAVITY`、`SPH_PERTURB`、`SPH_HALF_HEIGHT`、`SPH_DOMAIN_MAX_X`、`SPH_CHORD`、`SPH_ANGLE`、`SPH_PRINT_INTERVAL`、`SPH_SOLVER`；设置 `SPH_CSV=1` 会把 `Cl` 时间序列写到标准错误。输出还包含基于 FFT 的 `st_fft` 以及网格表面压力积分 `cd_grid/cl_grid/cm_grid` 诊断量。设置 `SPH_GATE=1` 后，`SPH_CD_REF`、`SPH_CL_REF`、`SPH_ST_REF` 的任一相对误差超过 3% 时程序返回退出码 `2`。
 
+
+### 二维定常/非定常 CFD 参考基准
+
+技术路线调整说明与结果见 [`docs/cfd_validation.md`](docs/cfd_validation.md)。新增两个独立基准：
+
+- `sph-panel-benchmark`：NACA0012 定常涡面板解，输出 `Cl` 与线性残差；
+- `sph-lbm-benchmark`：D2Q9/TRT 格子 Boltzmann 求解器，输出圆柱非定常 `Cd/Cl_rms/St` 和 NACA 定常交叉验证。
+
+```powershell
+# 定常 NACA0012 0°
+$env:SPH_ANGLE="0"
+.\build\p0\Release\sph-panel-benchmark.exe
+
+# 非定常圆柱 Re=100
+$env:SPH_SCENE="cylinder"
+$env:SPH_DX="0.005"
+$env:SPH_HALF_HEIGHT="0.8"
+$env:SPH_DOMAIN_MAX_X="2.4"
+$env:SPH_RE="100"
+$env:SPH_STEPS="8000"
+$env:SPH_WARMUP="2000"
+.\build\p0\Release\sph-lbm-benchmark.exe
+```
+
+最终结果日志统一保存在 `log/`（已加入 `.gitignore`）。
 ## 工具链
 
 - Windows：Visual Studio 2017（x64，`Visual Studio 15 2017`）

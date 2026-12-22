@@ -54,6 +54,7 @@
 #include "sph/physics/forces.hpp"
 #include "sph/physics/implicit_viscosity.hpp"
 #include "sph/physics/pressure_projection.hpp"
+#include "sph/physics/lattice_boltzmann.hpp"
 #include "sph/physics/grid_pressure_projection.hpp"
 #include "sph/physics/grid_fluid_solver.hpp"
 #include "sph/physics/sph_solver.hpp"

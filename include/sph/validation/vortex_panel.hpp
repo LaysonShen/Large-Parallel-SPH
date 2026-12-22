@@ -93,7 +93,8 @@ inline std::vector<Real> vortex_panel_strengths(
 // condition is enforced at the panel midpoints and a sharp trailing-edge Kutta
 // condition closes the system.  The result is the inviscid lift coefficient.
 inline Real vortex_panel_lift(const std::vector<Vec3>& contour, Real angle,
-                              Real chord, Real speed = Real(1)) {
+                              Real chord, Real speed = Real(1),
+                              Real* residual = nullptr) {
     const Size count = contour.size();
     if (count < 8 || !(chord > Real(0)) || !(speed > Real(0))) {
         throw std::runtime_error("vortex panel method needs a closed contour");
@@ -177,6 +178,23 @@ inline Real vortex_panel_lift(const std::vector<Vec3>& contour, Real angle,
     }
     Real circulation = Real(0);
     for (Size i = 0; i < unknowns; ++i) circulation += matrix[i][unknowns];
+    if (residual) {
+        *residual = Real(0);
+        for (Size i = 0; i < unknowns; ++i) {
+            if (i == te_after) continue;
+            Real lhs = dot(freestream, normal[i]);
+            for (Size j = 0; j < unknowns; ++j) {
+                const Vec3 r = midpoint[i] - midpoint[j];
+                const Real r2 = dot(r, r) + Real(1e-20);
+                const Real un = r.y / (Real(2) * pi * r2);
+                const Real vn = -r.x / (Real(2) * pi * r2);
+                lhs += matrix[j][unknowns] * (un * normal[i].x + vn * normal[i].y);
+            }
+            *residual = std::max(*residual, std::fabs(lhs));
+        }
+        *residual = std::max(*residual,
+            std::fabs(matrix[te_before][unknowns] + matrix[te_after][unknowns]));
+    }
     return Real(2) * circulation / (speed * chord);
 }
 

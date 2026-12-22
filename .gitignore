@@ -5,3 +5,4 @@ out_*/
 *.vtk
 *.log
 .deps/
+log/
