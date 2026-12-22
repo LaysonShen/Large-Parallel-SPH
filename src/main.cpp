@@ -268,6 +268,8 @@ int run(const std::string& path) {
             cfg.real("steady_tolerance", sph::Real(1e-6));
         options.watchdog_seconds =
             cfg.integer("watchdog_seconds", 120);
+        options.trace_collectives =
+            cfg.boolean("trace_collectives", false);
         options.history_verbose =
             cfg.boolean("history_verbose", true);
 

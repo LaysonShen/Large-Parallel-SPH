@@ -53,19 +53,31 @@ DistributedStepStats distributed_step(
         Real dt,
         Real halo_width,
         int halo_tag = 100,
-        int migration_tag = 200) {
+        int migration_tag = 200, bool trace = false) {
+    auto mark = [&](const char* phase) {
+        if (!trace) return;
+        std::cerr << "rank " << communicator.rank() << " " << phase
+                  << std::endl;
+    };
+    mark("halo_begin");
     const std::vector<comm::GhostParticle> ghosts =
         comm::exchange_slab_halo(solver.particles(), slabs, communicator,
                                  halo_width, halo_tag);
+    mark("halo_end");
 
     solver.particles() = comm::make_local_with_ghosts(solver.particles(), ghosts);
+    mark("solve_begin");
     solver.step(dt);
+    mark("solve_end");
     solver.particles() = comm::extract_owned_particles(solver.particles());
+    mark("extract_end");
 
     DistributedStepStats stats;
     stats.ghost_count = ghosts.size();
+    mark("migrate_begin");
     stats.migration = comm::migrate_slab_particles(
         solver.particles(), slabs, communicator, migration_tag);
+    mark("migrate_end");
     return stats;
 }
 
@@ -357,6 +369,7 @@ struct DistributedRunOptions {
     bool steady;
     Real steady_tolerance;
     int watchdog_seconds;
+    bool trace_collectives;
     bool history_verbose;
 
     DistributedRunOptions()
@@ -372,7 +385,7 @@ struct DistributedRunOptions {
           reference_length(Real(1)), reference_speed(Real(1)),
           reference_density(Real(1000)), steady(false),
           steady_tolerance(Real(1e-6)), watchdog_seconds(120),
-          history_verbose(true) {}
+          trace_collectives(false), history_verbose(true) {}
 };
 
 // Distributed time loop with globally merged output and optional per-rank
@@ -394,7 +407,7 @@ void run_distributed(physics::SphSolver<Backend>& solver,
         }
         history << "iteration,"
                << (options.steady ? "pseudo_time" : "time")
-               << ",dt,iterations,residual,"
+               << ",dt,iterations,residual,log10_residual,"
                << "divergence_before,divergence_after,"
                << "pressure_min,pressure_max,max_velocity,"
                << "max_density_error,du_rel,drho_rel,dp_rel,cl,cd,cm,"
@@ -506,7 +519,7 @@ void run_distributed(physics::SphSolver<Backend>& solver,
         try {
             distributed_step(solver, slabs, communicator, step_dt,
                              options.halo_width, options.halo_tag,
-                             options.migration_tag);
+                             options.migration_tag, options.trace_collectives);
         } catch (const std::exception& error) {
             local_failed = true;
             failure_message = error.what();
@@ -632,19 +645,24 @@ void run_distributed(physics::SphSolver<Backend>& solver,
                 history << step + 1 << ',' << history_time << ','
                         << step_dt << ',' << projection.iterations << ','
                         << projection.residual_norm << ','
+                        << std::log10(std::max(
+                               projection.residual_norm, Real(1e-300))) << ','
                         << projection.max_divergence_before << ','
                         << projection.max_divergence_after << ','
                         << pressure_min << ',' << pressure_max << ','
                         << max_velocity << ',' << max_density_error << ','
                         << velocity_change << ',' << density_change << ','
-                        << pressure_change << ','
-                        << (diverged ? 0 : 1) << '\n';
+                        << pressure_change << ',' << cl << ',' << cd << ','
+                        << cm << ',' << (diverged ? 0 : 1) << '\n';
                 history.flush();
             }
             if (options.history_verbose) {
                 std::cout << "step " << step + 1 << " t=" << history_time
                           << " it=" << projection.iterations
                           << " res=" << projection.residual_norm
+                          << " log10_res="
+                          << std::log10(std::max(
+                                 projection.residual_norm, Real(1e-300)))
                           << " div=" << projection.max_divergence_after
                           << " vmax=" << max_velocity
                           << " rho_err=" << max_density_error
