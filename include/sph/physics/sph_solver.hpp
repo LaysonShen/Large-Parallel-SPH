@@ -163,6 +163,8 @@ public:
               domain, params.restitution)),
           density_initialized_(false), density_step_(0) {}
 
+    void refresh_cells() { rebuild_cells(); }
+
     ParticleSet<Backend>& particles() { return particles_; }
     const ParticleSet<Backend>& particles() const { return particles_; }
 
@@ -224,12 +226,49 @@ public:
     // Low-speed incompressible split: advect with non-pressure forces, then
     // project the predicted velocity onto the divergence-free space and use
     // the same correction to keep particle positions consistent.
+    void validate_state(const char* stage) {
+        const Size n = particles_.local_count;
+        if (n == 0) return;
+        typename ParticleSet<Backend>::Vec3View position_view =
+            particles_.position;
+        typename ParticleSet<Backend>::Vec3View velocity_view =
+            particles_.velocity;
+        typename ParticleSet<Backend>::RealView density_view =
+            particles_.density;
+        typename ParticleSet<Backend>::RealView pressure_view =
+            particles_.pressure;
+        typename ParticleSet<Backend>::IndexView material_view =
+            particles_.material;
+        backend::HostBuffer<Backend, Vec3> position(position_view, false);
+        backend::HostBuffer<Backend, Vec3> velocity(velocity_view, false);
+        backend::HostBuffer<Backend, Real> density(density_view, false);
+        backend::HostBuffer<Backend, Real> pressure(pressure_view, false);
+        backend::HostBuffer<Backend, Index> material(material_view, false);
+        for (Size i = 0; i < n; ++i) {
+            if (material[i] == material_boundary) continue;
+            const bool finite =
+                std::isfinite(position[i].x) &&
+                std::isfinite(position[i].y) &&
+                std::isfinite(position[i].z) &&
+                std::isfinite(velocity[i].x) &&
+                std::isfinite(velocity[i].y) &&
+                std::isfinite(velocity[i].z) &&
+                std::isfinite(density[i]) &&
+                std::isfinite(pressure[i]);
+            if (!finite) {
+                throw std::runtime_error(
+                    std::string("non-finite particle state ") + stage);
+            }
+        }
+    }
+
     void step_incompressible(Real dt) {
         rebuild_cells();
         compute_density_summation();
         density_initialized_ = true;
         compute_acceleration(false);
         integrate(dt);
+        validate_state("after integration");
         rebuild_cells();
         const PressureProjectionResult projection =
             (params_.grid_projection && params_.dimension == 2)

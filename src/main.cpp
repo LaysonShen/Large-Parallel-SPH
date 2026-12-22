@@ -187,7 +187,13 @@ int run(const std::string& path) {
     simulation.solver().set_boundary_conditions(boundaries);
 
     const int steps = cfg.integer("steps", 500);
-    const int output_interval = cfg.integer("output_interval", 50);
+    const int output_frequency =
+        cfg.has("output_frequency")
+            ? cfg.integer("output_frequency", -1)
+            : (cfg.has("output_interval") ? cfg.integer("output_interval", 50)
+                                          : -1);
+    const bool output_parts = cfg.boolean("output_parts", false);
+    sph::sim::validate_output_frequency(output_frequency);
     const std::string output_dir = cfg.string("output_dir", "out");
     const sph::Real dt_max = cfg.real("dt_max", sph::Real(1e-4));
     const sph::Real dt_cfg = cfg.real("dt", sph::Real(0));
@@ -211,7 +217,9 @@ int run(const std::string& path) {
               << "steps:    " << steps << '\n'
               << "dt:       " << (automatic_dt ? "automatic" : "fixed") << '\n'
               << "format:   " << sph::io::output_format_name(format) << '\n'
-              << "output:   " << output_dir << '\n';
+              << "output:   " << output_dir << '\n'
+              << "frequency: " << output_frequency << '\n'
+              << "parts:    " << (output_parts ? "true" : "false") << '\n';
 
     if (communicator.size() > 1) {
         sph::comm::SlabDecomposition slabs(
@@ -225,7 +233,9 @@ int run(const std::string& path) {
         options.steps = steps;
         options.dt = dt;
         options.dt_max = dt_max;
-        options.output_interval = output_interval;
+        options.output_interval = 0;
+        options.output_frequency = output_frequency;
+        options.output_parts = output_parts;
         options.output_dir = output_dir;
         options.automatic_dt = automatic_dt;
         options.halo_width = cfg.real("halo_width", sph::Real(2) * scene.params.h);
@@ -235,13 +245,38 @@ int run(const std::string& path) {
         options.load_balance_interval = cfg.integer("load_balance_interval", 0);
         options.load_balance_bins = static_cast<sph::Size>(
             cfg.integer("load_balance_bins", 256));
+        options.history_file =
+            cfg.string("history_file", output_dir + "/history.csv");
+        options.history_interval = cfg.integer("history_interval", 1);
+        options.divergence_limit =
+            cfg.real("divergence_limit", sph::Real(1e6));
+        options.density_error_limit =
+            cfg.real("density_error_limit", sph::Real(1));
+        options.pressure_limit =
+            cfg.real("pressure_limit", sph::Real(1e12));
+        options.force_center =
+            cfg.vec3("force_center", sph::Vec3());
+        options.force_radius = cfg.real("force_radius", sph::Real(0));
+        options.reference_length =
+            cfg.real("reference_length", sph::Real(1));
+        options.reference_speed =
+            cfg.real("reference_speed", sph::Real(1));
+        options.reference_density =
+            cfg.real("reference_density", sph::Real(1000));
+        options.steady = cfg.boolean("steady", false);
+        options.steady_tolerance =
+            cfg.real("steady_tolerance", sph::Real(1e-6));
+        options.watchdog_seconds =
+            cfg.integer("watchdog_seconds", 120);
+        options.history_verbose =
+            cfg.boolean("history_verbose", true);
 
         sph::sim::run_distributed(simulation.solver(), slabs, communicator,
                                   options);
         return 0;
     }
 
-    simulation.run(steps, dt, dt_max, output_interval, output_dir,
+    simulation.run(steps, dt, dt_max, output_frequency, output_dir,
                     automatic_dt, format);
     return 0;
 }

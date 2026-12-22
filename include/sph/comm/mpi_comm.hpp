@@ -4,6 +4,9 @@
 #include "sph/comm/serial_comm.hpp"
 
 #if defined(SPH_HAS_MPI)
+#include <limits>
+#include <stdexcept>
+#include <vector>
 #include <mpi.h>
 #endif
 
@@ -26,6 +29,7 @@ public:
     int size() const override { return size_; }
 
     void barrier() const override { MPI_Barrier(communicator_); }
+    void abort(int code) const override { MPI_Abort(communicator_, code); }
 
     Real allreduce_sum(Real value) const override {
         Real result = Real(0);
@@ -49,6 +53,65 @@ public:
         MPI_Sendrecv(send_data, send_count, MPI_BYTE, dest, send_tag,
                      recv_data, recv_count, MPI_BYTE, source, recv_tag,
                      communicator_, MPI_STATUS_IGNORE);
+    }
+
+    std::vector<unsigned char> gather_bytes(const void* data,
+                                            Size bytes) const override {
+        if (bytes > 0 && data == nullptr) {
+            throw std::invalid_argument(
+                "MpiComm::gather_bytes received null data");
+        }
+        const unsigned long long local =
+            static_cast<unsigned long long>(bytes);
+        unsigned long long largest = 0;
+        unsigned long long total = 0;
+        MPI_Allreduce(&local, &largest, 1, MPI_UNSIGNED_LONG_LONG, MPI_MAX,
+                      communicator_);
+        MPI_Allreduce(&local, &total, 1, MPI_UNSIGNED_LONG_LONG, MPI_SUM,
+                      communicator_);
+        const unsigned long long limit =
+            static_cast<unsigned long long>(std::numeric_limits<int>::max());
+        if (largest > limit || total > limit) {
+            throw std::runtime_error(
+                "MpiComm::gather_bytes buffer exceeds the MPI int count range");
+        }
+
+        std::vector<unsigned long long> lengths;
+        if (rank_ == 0) {
+            lengths.resize(static_cast<Size>(size_));
+        }
+        MPI_Gather(&local, 1, MPI_UNSIGNED_LONG_LONG,
+                   rank_ == 0 && !lengths.empty() ? lengths.data() : nullptr,
+                   1, MPI_UNSIGNED_LONG_LONG, 0, communicator_);
+
+        std::vector<int> counts;
+        std::vector<int> displacements;
+        std::vector<unsigned char> result;
+        if (rank_ == 0) {
+            result.resize(static_cast<Size>(total));
+            counts.resize(static_cast<Size>(size_));
+            displacements.resize(static_cast<Size>(size_));
+            int offset = 0;
+            for (int rank = 0; rank < size_; ++rank) {
+                counts[static_cast<Size>(rank)] =
+                    static_cast<int>(lengths[static_cast<Size>(rank)]);
+                displacements[static_cast<Size>(rank)] = offset;
+                offset += counts[static_cast<Size>(rank)];
+            }
+        }
+
+        unsigned char dummy = 0;
+        const void* send_buffer = bytes > 0 ? data : &dummy;
+        void* receive_buffer =
+            !result.empty() ? static_cast<void*>(result.data()) : &dummy;
+        MPI_Gatherv(send_buffer, static_cast<int>(bytes), MPI_BYTE,
+                    receive_buffer,
+                    rank_ == 0 && !counts.empty() ? counts.data() : nullptr,
+                    rank_ == 0 && !displacements.empty()
+                        ? displacements.data()
+                        : nullptr,
+                    MPI_BYTE, 0, communicator_);
+        return result;
     }
 
     MPI_Comm communicator() const { return communicator_; }

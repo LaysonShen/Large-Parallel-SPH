@@ -1,5 +1,8 @@
 #pragma once
 
+#include <stdexcept>
+#include <vector>
+
 #include "sph/core/types.hpp"
 
 namespace sph {
@@ -15,6 +18,7 @@ public:
     virtual int size() const = 0;
 
     virtual void barrier() const = 0;
+    virtual void abort(int code) const = 0;
 
     virtual Real allreduce_sum(Real value) const = 0;
     virtual Real allreduce_max(Real value) const = 0;
@@ -28,6 +32,15 @@ public:
     virtual void send_recv(const void* send_data, int send_count, int dest,
                            int send_tag, void* recv_data, int recv_count,
                            int source, int recv_tag) const = 0;
+
+    // Collective gather of variable-length byte buffers to rank 0.  The
+    // result on rank 0 is the concatenation of rank 0..size-1 buffers in rank
+    // order; every other rank receives an empty vector.  Counts are in bytes.
+    // The default keeps older Comm subclasses source-compatible; concrete
+    // implementations used for distributed output override it.
+    virtual std::vector<unsigned char> gather_bytes(const void*, Size) const {
+        throw std::runtime_error("Comm::gather_bytes is not implemented");
+    }
 };
 
 } // namespace comm

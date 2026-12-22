@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <stdexcept>
+#include <vector>
 
 #include "sph/comm/comm.hpp"
 
@@ -15,6 +16,7 @@ public:
     int size() const override { return 1; }
 
     void barrier() const override {}
+    void abort(int) const override {}
 
     Real allreduce_sum(Real value) const override { return value; }
     Real allreduce_max(Real value) const override { return value; }
@@ -33,6 +35,19 @@ public:
         if (count > 0) {
             std::memmove(recv_data, send_data, static_cast<std::size_t>(count));
         }
+    }
+
+    std::vector<unsigned char> gather_bytes(const void* data,
+                                            Size bytes) const override {
+        if (bytes > 0 && data == nullptr) {
+            throw std::invalid_argument(
+                "SerialComm::gather_bytes received null data");
+        }
+        std::vector<unsigned char> result(bytes);
+        if (bytes > 0) {
+            std::memcpy(result.data(), data, bytes);
+        }
+        return result;
     }
 };
 
