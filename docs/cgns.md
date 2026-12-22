@@ -39,13 +39,17 @@ cmake -S . -B build \
 
 ## 数据映射
 
-每个 `ParticleSet` 写成一个 CGNS 3.0 SIDS 的 `Unstructured` 区域：
+每个 `ParticleSet` 写成一个 CGNS 3.0 SIDS 的 `Structured` 有序区域：
 
-- 每个粒子是一个 0 维 `NODE` 单元（1 个节点），元素编号从 1 开始。
-- `Zone_t` 尺寸为 `{VertexSize=n, CellSize=0, BoundaryVertexSize=0}`。按 CGNS SIDS，
-  `CellSize` 只统计与单元维数（3D）相同的单元；仅有 0 维 `NODE` 单元时为 0。
-- 元素段的 `ElementSizeBoundary`（`nbndry`）为 0，不声明边界单元。
+- `Base_t` 的 `CellDimension = 1`、`PhysicalDimension = 3`：粒子沿一维 `I` 排列，
+  但仍保留完整的三维 `X/Y/Z` 坐标。
+- `Zone_t` 尺寸为 `{I=n, CellSize=n-1, BoundaryVertexSize=0}`，即 `I=n, J=K=1`。
+- 不使用 `Elements_t`。Tecplot 的 CGNS 导入器支持 IJK 有序区域，但不支持
+  非结构 `NODE` 单元；后者会报 “cell dimension conflicts with element types”。
+  CGNS 3.0 库本身允许 `CellDimension = 1`（CGNS 发行版的 `dbtest.c` 也这样写）。
 - 坐标为 `CoordinateX/Y/Z`（`RealDouble`）；顶点解字段为 `Density`、`Pressure`、
   `VelocityX/Y/Z`（`RealDouble`）和 `Material`（`Integer`）。
 - 粒子数为 0 时无法建立有效区域，`write_cgns` 在创建文件前抛出
   `std::runtime_error`；写入过程中任何 CGNS 调用失败都会关闭并删除半成品文件。
+- CGNS 4.5 的 `cgnscheck` 对 `CellDimension = 1` 会给出 `INTERNAL: can't handle
+  CellDim and/or Phydim < 2 or > 3`；这是检查器自身的限制，不是 CGNS 文件错误。

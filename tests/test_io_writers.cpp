@@ -11,6 +11,7 @@
 #include "sph/io/tecplot_writer.hpp"
 #include "sph/io/vtk_writer.hpp"
 #include "sph/io/vtp_writer.hpp"
+#include "sph/sim/output_schedule.hpp"
 
 #if defined(SPH_HAS_CGNS)
 #include "sph/io/cgns_writer.hpp"
@@ -197,7 +198,7 @@ int main() {
         int cell_dim = 0;
         int phys_dim = 0;
         CHECK(cg_base_read(fn, 1, base_name, &cell_dim, &phys_dim) == CG_OK);
-        CHECK(cell_dim == 3 && phys_dim == 3);
+        CHECK(cell_dim == 1 && phys_dim == 3);
 
         int nzones = 0;
         CHECK(cg_nzones(fn, 1, &nzones) == CG_OK && nzones == 1);
@@ -205,26 +206,11 @@ int main() {
         CgnsSize zone_size[3] = {0, 0, 0};
         CHECK(cg_zone_read(fn, 1, 1, zone_name, zone_size) == CG_OK);
         CHECK(zone_size[0] == static_cast<CgnsSize>(cgns_n));
-        CHECK(zone_size[1] == 0);
+        CHECK(zone_size[1] == static_cast<CgnsSize>(cgns_n - 1));
         CHECK(zone_size[2] == 0);
-        auto zone_type = SPH_CGNS_ENUM(Unstructured);
+        auto zone_type = SPH_CGNS_ENUM(Structured);
         CHECK(cg_zone_type(fn, 1, 1, &zone_type) == CG_OK);
-        CHECK(zone_type == SPH_CGNS_ENUM(Unstructured));
-
-        int nsections = 0;
-        CHECK(cg_nsections(fn, 1, 1, &nsections) == CG_OK && nsections == 1);
-        char section_name[33] = {0};
-        auto element_type = SPH_CGNS_ENUM(NODE);
-        CgnsSize start = 0;
-        CgnsSize end = 0;
-        int nbndry = -1;
-        int parent_flag = -1;
-        CHECK(cg_section_read(fn, 1, 1, 1, section_name, &element_type,
-                              &start, &end, &nbndry, &parent_flag) == CG_OK);
-        CHECK(element_type == SPH_CGNS_ENUM(NODE));
-        CHECK(start == 1 && end == static_cast<CgnsSize>(cgns_n));
-        CHECK(nbndry == 0);
-        CHECK(parent_flag == 0);
+        CHECK(zone_type == SPH_CGNS_ENUM(Structured));
 
         CgnsSize rmin[3] = {1, 1, 1};
         CgnsSize rmax[3] = {static_cast<CgnsSize>(cgns_n), 1, 1};
@@ -274,6 +260,15 @@ int main() {
     std::remove(empty_vtk_path.c_str());
     std::remove(empty_vtp_path.c_str());
     std::remove(empty_tecplot_path.c_str());
+
+    CHECK(!sph::sim::output_frame_due(0, 4, -1));
+    CHECK(sph::sim::output_frame_due(4, 4, -1));
+    CHECK(!sph::sim::output_frame_due(0, 4, 2));
+    CHECK(!sph::sim::output_frame_due(1, 4, 2));
+    CHECK(sph::sim::output_frame_due(2, 4, 2));
+    CHECK(sph::sim::output_frame_due(4, 4, 2));
+    CHECK(!sph::sim::output_frame_due(2, 4, 0));
+    CHECK(sph::sim::output_frame_due(0, 0, -1));
 
     if (failures != 0) {
         std::cerr << failures << " check(s) failed\n";

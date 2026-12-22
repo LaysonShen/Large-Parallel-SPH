@@ -202,7 +202,9 @@ max = 0.35 0.45 0
 | `steps` | int | `500` | 时间步数 |
 | `dt` | real | `0` | 时间步长；`<= 0` 表示自动 |
 | `dt_max` | real | `1e-4` | 自动时间步的上限 |
-| `output_interval` | int | `50` | 每隔多少步输出一帧；`0` 表示不输出 |
+| `output_frequency` | int | `-1` | 输出完整合并帧的频率：`-1` 仅在所有步结束后输出最终帧；`n > 0` 每 n 步输出一次；`0` 关闭输出 |
+| `output_parts` | bool | `false` | 多 rank 运行时是否同时输出各分区的 `particles_<step>_r<rank>.<ext>` 文件 |
+| `output_interval` | int | - | 已弃用；未设置 `output_frequency` 时作为兼容回退（旧配置的 `0` 表示关闭输出） |
 | `output_dir` | string | `out` | 输出目录 |
 | `output_format` | string | `vtk` | `vtk`、`vtp`、`tecplot` 或 `cgns` |
 | `boundary_x_min` 等 | string | `wall` | 六个面：`wall`、`slip_wall`、`no_slip_wall`、`inlet`、`outlet`、`farfield`、`open` |
@@ -241,7 +243,8 @@ boundary_layers  = 3
 steps            = 500
 dt               = 0
 dt_max           = 0.0001
-output_interval  = 50
+output_frequency = -1
+output_parts     = false
 output_dir       = out
 ```
 
@@ -355,14 +358,23 @@ build/vs2017/Release/sph-sim.exe run examples/sphere_obstacle_3d.cfg
 
 ### 输出文件
 
-每次输出生成一帧：
+每次输出生成一帧。默认 `output_frequency = -1`，只在计算结束时写最终帧：
 
 ```
-out/particles_000000.vtk
+out/particles_000500.vtk
+```
+
+设置 `output_frequency = 50` 后会在完成第 50、100、... 步后各写一帧：
+
+```
 out/particles_000050.vtk
 out/particles_000100.vtk
 ...
 ```
+
+多 rank（分区）运行时，默认只由 rank 0 写一个合并后的完整文件
+`out/particles_<step>.<ext>`。设置 `output_parts = true` 会另外保留每个分区的
+`out/particles_<step>_r<rank>.<ext>` 文件；默认 `false` 不写这些分区文件。
 
 `output_format` 可选择：
 
@@ -371,7 +383,7 @@ out/particles_000100.vtk
 | `vtk` | `.vtk` | legacy ASCII VTK 3.0 POLYDATA，每个粒子一个 VERTICES 单元（默认） |
 | `vtp` | `.vtp` | VTK XML PolyData 1.0 ASCII，每个粒子一个 vertex |
 | `tecplot` | `.dat` | Tecplot ASCII 有序区域：`I=n, J=K=1, ZONETYPE=ORDERED, DATAPACKING=POINT` |
-| `cgns` | `.cgns` | CGNS 3.0 SIDS：非结构区域、`NODE` 单元（需要 `SPH_WITH_CGNS=ON` 和 CGNS 库） |
+| `cgns` | `.cgns` | CGNS 3.0 SIDS：一维 Structured 有序区域（`I=n, J=K=1`），每粒子一个顶点（需要 `SPH_WITH_CGNS=ON` 和 CGNS 库） |
 
 Tecplot ASCII 与 CGNS 无法表达空区域：粒子数为 0 时这两个写入函数会抛出 `std::runtime_error`（不会生成空帧）；VTK/VTP 可以写出 0 粒子文件。
 

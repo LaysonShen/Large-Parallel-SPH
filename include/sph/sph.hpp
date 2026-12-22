@@ -74,6 +74,7 @@
 #include "sph/preprocess/polyline.hpp"
 #include "sph/preprocess/scene_builder.hpp"
 #include "sph/sim/distributed_simulation.hpp"
+#include "sph/sim/output_schedule.hpp"
 #include "sph/sim/scenes.hpp"
 #include "sph/sim/simulation.hpp"
 

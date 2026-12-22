@@ -74,16 +74,12 @@ private:
     int file_;
 };
 
-template <class T>
-const T* data_or_dummy(const std::vector<T>& values, const T& dummy) {
-    return values.empty() ? &dummy : values.data();
-}
-
 } // namespace detail
 
-// Write particles as one unstructured CGNS 3.0 (SIDS) zone.  Every particle
-// is a 0-D NODE element (one node per element), and the solution fields are
-// stored at vertices.
+// Write particles as one 1-D structured CGNS 3.0 (SIDS) zone.  Each particle
+// is a vertex along I (J = K = 1).  A structured zone is read as an ordered
+// point list by Tecplot's CGNS loader and by standard IJK CGNS readers, while
+// NODE-only unstructured zones are not supported by Tecplot's loader.
 template <class Backend>
 void write_cgns(const std::string& path, const ParticleSet<Backend>& particles) {
     const Size n = particles.count;
@@ -112,7 +108,6 @@ void write_cgns(const std::string& path, const ParticleSet<Backend>& particles) 
     std::vector<double> vx(n), vy(n), vz(n);
     std::vector<double> rho(n), p(n);
     std::vector<int> mat(n);
-    std::vector<CgnsSize> connectivity(n);
 
     for (Size i = 0; i < n; ++i) {
         const Vec3 position_i = position[i];
@@ -126,59 +121,44 @@ void write_cgns(const std::string& path, const ParticleSet<Backend>& particles) 
         rho[i] = density[i];
         p[i] = pressure[i];
         mat[i] = static_cast<int>(material[i]);
-        // CGNS node numbering is 1-based.
-        connectivity[i] = static_cast<CgnsSize>(i + 1);
     }
 
     detail::CgnsFile file(path);
     const int fn = file.get();
 
     int base = -1;
-    detail::cgns_check(cg_base_write(fn, "Base", 3, 3, &base), "cg_base_write");
+    detail::cgns_check(cg_base_write(fn, "Base", 1, 3, &base), "cg_base_write");
 
-    // Unstructured zone sizes are {VertexSize, CellSize, BoundaryVertexSize}.
-    // CellSize counts elements whose dimension equals the base cell dimension
-    // (3-D), so it is zero for a zone containing only 0-D NODE elements.  The
-    // particles are described by the NODE element section below instead.
+    // Structured 1-D zone sizes are {VertexSize[0], CellSize[0],
+    // BoundaryVertexSize[0]} with CellSize[0] = VertexSize[0] - 1, matching
+    // the base cell dimension (1).  PhysicalDimension remains 3 so the
+    // particles keep full X/Y/Z coordinates.  CGNS 3.0 permits CellDimension
+    // 1 (the CGNS distribution's own dbtest.c writes such a base); cgnscheck
+    // 4.5 reports an INTERNAL limitation for it, not a file error.
     CgnsSize zone_size[3] = {
         static_cast<CgnsSize>(n),
-        static_cast<CgnsSize>(0),
+        static_cast<CgnsSize>(n - 1),
         static_cast<CgnsSize>(0)
     };
 
     int zone = -1;
     detail::cgns_check(
-        cg_zone_write(fn, base, "Particles", zone_size, SPH_CGNS_ENUM(Unstructured), &zone),
+        cg_zone_write(fn, base, "Particles", zone_size, SPH_CGNS_ENUM(Structured), &zone),
         "cg_zone_write");
 
     int coord = -1;
-    const double zero = 0.0;
     detail::cgns_check(
         cg_coord_write(fn, base, zone, SPH_CGNS_ENUM(RealDouble), "CoordinateX",
-                       detail::data_or_dummy(x, zero), &coord),
+                       x.data(), &coord),
         "cg_coord_write(CoordinateX)");
     detail::cgns_check(
         cg_coord_write(fn, base, zone, SPH_CGNS_ENUM(RealDouble), "CoordinateY",
-                       detail::data_or_dummy(y, zero), &coord),
+                       y.data(), &coord),
         "cg_coord_write(CoordinateY)");
     detail::cgns_check(
         cg_coord_write(fn, base, zone, SPH_CGNS_ENUM(RealDouble), "CoordinateZ",
-                       detail::data_or_dummy(z, zero), &coord),
+                       z.data(), &coord),
         "cg_coord_write(CoordinateZ)");
-
-    // ElementSizeBoundary (nbndry) is the number of boundary elements at the
-    // end of an element section.  NODE elements are 0-D, so no boundary
-    // elements are declared (the CGNS test suite likewise writes NODE
-    // sections with nbndry = 0).
-    int section = -1;
-    const CgnsSize empty_connectivity = 0;
-    detail::cgns_check(
-        cg_section_write(fn, base, zone, "Particles", SPH_CGNS_ENUM(NODE),
-                         static_cast<CgnsSize>(1), static_cast<CgnsSize>(n),
-                         0,
-                         detail::data_or_dummy(connectivity, empty_connectivity),
-                         &section),
-        "cg_section_write");
 
     int solution = -1;
     detail::cgns_check(
@@ -188,29 +168,28 @@ void write_cgns(const std::string& path, const ParticleSet<Backend>& particles) 
     int field = -1;
     detail::cgns_check(
         cg_field_write(fn, base, zone, solution, SPH_CGNS_ENUM(RealDouble), "Density",
-                       detail::data_or_dummy(rho, zero), &field),
+                       rho.data(), &field),
         "cg_field_write(Density)");
     detail::cgns_check(
         cg_field_write(fn, base, zone, solution, SPH_CGNS_ENUM(RealDouble), "Pressure",
-                       detail::data_or_dummy(p, zero), &field),
+                       p.data(), &field),
         "cg_field_write(Pressure)");
     detail::cgns_check(
         cg_field_write(fn, base, zone, solution, SPH_CGNS_ENUM(RealDouble), "VelocityX",
-                       detail::data_or_dummy(vx, zero), &field),
+                       vx.data(), &field),
         "cg_field_write(VelocityX)");
     detail::cgns_check(
         cg_field_write(fn, base, zone, solution, SPH_CGNS_ENUM(RealDouble), "VelocityY",
-                       detail::data_or_dummy(vy, zero), &field),
+                       vy.data(), &field),
         "cg_field_write(VelocityY)");
     detail::cgns_check(
         cg_field_write(fn, base, zone, solution, SPH_CGNS_ENUM(RealDouble), "VelocityZ",
-                       detail::data_or_dummy(vz, zero), &field),
+                       vz.data(), &field),
         "cg_field_write(VelocityZ)");
 
-    const int zero_material = 0;
     detail::cgns_check(
         cg_field_write(fn, base, zone, solution, SPH_CGNS_ENUM(Integer), "Material",
-                       detail::data_or_dummy(mat, zero_material), &field),
+                       mat.data(), &field),
         "cg_field_write(Material)");
 
     file.close();

@@ -13,6 +13,7 @@
 #include "sph/io/vtk_writer.hpp"
 #include "sph/io/vtp_writer.hpp"
 #include "sph/physics/sph_solver.hpp"
+#include "sph/sim/output_schedule.hpp"
 
 namespace sph {
 namespace sim {
@@ -30,13 +31,14 @@ public:
     physics::SphSolver<Backend>& solver() { return solver_; }
     const physics::SphSolver<Backend>& solver() const { return solver_; }
 
-    void run(int steps, Real dt, Real dt_max, int output_interval,
+    void run(int steps, Real dt, Real dt_max, int output_frequency,
              const std::string& output_dir, bool automatic_dt,
              io::OutputFormat format = io::OutputFormat::VtkLegacy) {
+        validate_output_frequency(output_frequency);
         io::ensure_directory(output_dir);
 
         for (int step = 0; step <= steps; ++step) {
-            if (output_interval > 0 && step % output_interval == 0) {
+            if (output_frame_due(step, steps, output_frequency)) {
                 std::ostringstream name;
                 name << output_dir << "/particles_" << std::setw(6)
                      << std::setfill('0') << step;

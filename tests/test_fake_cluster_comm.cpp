@@ -196,12 +196,50 @@ void test_collectives() {
     }
 }
 
+void test_gather_bytes() {
+    const int rank_count = 3;
+    std::vector<std::vector<unsigned char> > first(
+        static_cast<std::size_t>(rank_count));
+    std::vector<std::vector<unsigned char> > second(
+        static_cast<std::size_t>(rank_count));
+
+    run_ranks(rank_count, [&](sph::test::FakeComm& comm) {
+        const int rank = comm.rank();
+        std::vector<unsigned char> payload(static_cast<std::size_t>(rank * 2));
+        for (std::size_t i = 0; i < payload.size(); ++i) {
+            payload[i] = static_cast<unsigned char>(10 * rank + i);
+        }
+        first[static_cast<std::size_t>(rank)] = comm.gather_bytes(
+            payload.empty() ? nullptr : payload.data(), payload.size());
+
+        const unsigned char extra = static_cast<unsigned char>(0x41 + rank);
+        second[static_cast<std::size_t>(rank)] = comm.gather_bytes(
+            rank == 1 ? &extra : nullptr, rank == 1 ? 1 : 0);
+    });
+
+    std::vector<unsigned char> expected_first;
+    for (int rank = 0; rank < rank_count; ++rank) {
+        for (int i = 0; i < rank * 2; ++i) {
+            expected_first.push_back(
+                static_cast<unsigned char>(10 * rank + i));
+        }
+    }
+    CHECK(first[0] == expected_first);
+    CHECK(first[1].empty());
+    CHECK(first[2].empty());
+
+    CHECK(second[0] == std::vector<unsigned char>(1, 0x42));
+    CHECK(second[1].empty());
+    CHECK(second[2].empty());
+}
+
 } // namespace
 
 int main() {
     test_ring_exchange();
     test_zero_byte_messages();
     test_collectives();
+    test_gather_bytes();
 
     if (failures != 0) {
         std::cerr << failures << " check(s) failed\n";

@@ -44,6 +44,45 @@ void set_particle(ParticleSet& p, sph::Size i, const sph::Vec3& position,
     p.material.vector()[i] = material;
 }
 
+std::string read_text_file(const std::string& path) {
+    std::ifstream in(path.c_str());
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
+}
+
+bool file_exists(const std::string& path) {
+    std::ifstream in(path.c_str());
+    return in.good();
+}
+
+void remove_vtp_frames(const std::string& directory, int max_step) {
+    for (int step = 0; step <= max_step; ++step) {
+        std::ostringstream base;
+        base << directory << "/particles_" << std::setw(6)
+             << std::setfill('0') << step;
+        for (const char* suffix : {"", "_r0", "_r1"}) {
+            std::remove((base.str() + suffix + ".vtp").c_str());
+        }
+    }
+}
+
+sph::Size vtp_point_count(const std::string& contents) {
+    const std::string key = "NumberOfPoints=\"";
+    const sph::Size at = contents.find(key);
+    if (at == std::string::npos) return 0;
+    sph::Size pos = at + key.size();
+    sph::Size value = 0;
+    bool any = false;
+    while (pos < contents.size() && contents[pos] >= '0' &&
+           contents[pos] <= '9') {
+        value = value * 10 + static_cast<sph::Size>(contents[pos] - '0');
+        ++pos;
+        any = true;
+    }
+    return any ? value : 0;
+}
+
 ParticleSet make_rank_particles(int rank) {
     ParticleSet p;
     p.resize(3);
@@ -124,10 +163,11 @@ int main() {
     }
 
     {
+        // Deprecated convenience overload: merges output and keeps the old
+        // per-rank partition files for compatibility.
         const std::string output_dir = "p0_rank_output";
-        std::remove((output_dir + "/particles_000000_r0.vtp").c_str());
-        std::remove((output_dir + "/particles_000000_r1.vtp").c_str());
-        for (int rank = 0; rank < 2; ++rank) {
+        remove_vtp_frames(output_dir, 0);
+        auto run_rank = [&](int rank) {
             sph::test::FakeComm comm(cluster, rank);
             Solver solver(domain, params, &comm);
             solver.particles() = make_rank_particles(rank);
@@ -135,11 +175,108 @@ int main() {
                 solver, slabs, comm, 0, sph::Real(0), sph::Real(0), 1,
                 output_dir, false, sph::Real(0.2),
                 sph::io::OutputFormat::VtkXmlPolyData);
+        };
+        std::thread t0(run_rank, 0);
+        std::thread t1(run_rank, 1);
+        t0.join();
+        t1.join();
+        const std::string merged_path = output_dir + "/particles_000000.vtp";
+        check(file_exists(merged_path), "legacy overload wrote a merged frame");
+        check(file_exists(output_dir + "/particles_000000_r0.vtp"),
+              "legacy overload kept rank 0 output");
+        check(file_exists(output_dir + "/particles_000000_r1.vtp"),
+              "legacy overload kept rank 1 output");
+        check(vtp_point_count(read_text_file(merged_path)) == 6,
+              "legacy overload merged all particles");
+    }
+
+    {
+        // Default settings: output_frequency = -1 (final only) and
+        // output_parts = false (merged file only).
+        const std::string output_dir = "p0_merged_output";
+        remove_vtp_frames(output_dir, 2);
+        sph::sim::DistributedRunOptions options;
+        options.steps = 2;
+        options.dt = sph::Real(0.001);
+        options.dt_max = sph::Real(0.001);
+        options.output_dir = output_dir;
+        options.automatic_dt = false;
+        options.halo_width = sph::Real(0.2);
+        options.format = sph::io::OutputFormat::VtkXmlPolyData;
+
+        auto run_rank = [&](int rank) {
+            sph::test::FakeComm comm(cluster, rank);
+            Solver solver(domain, params, &comm);
+            solver.particles() = make_rank_particles(rank);
+            sph::comm::SlabDecomposition local_slabs(0, 1, 2, true);
+            sph::sim::run_distributed(solver, local_slabs, comm, options);
+        };
+        std::thread t0(run_rank, 0);
+        std::thread t1(run_rank, 1);
+        t0.join();
+        t1.join();
+
+        const std::string final_path = output_dir + "/particles_000002.vtp";
+        check(file_exists(final_path), "default frequency wrote final frame");
+        check(vtp_point_count(read_text_file(final_path)) == 6,
+              "final merged frame contains particles from every rank");
+        check(!file_exists(output_dir + "/particles_000000.vtp"),
+              "default frequency does not write the initial state");
+        check(!file_exists(output_dir + "/particles_000001.vtp"),
+              "default frequency does not write intermediate frames");
+        check(!file_exists(output_dir + "/particles_000002_r0.vtp") &&
+              !file_exists(output_dir + "/particles_000002_r1.vtp"),
+              "default output_parts=false suppresses partition files");
+    }
+
+    {
+        // output_frequency = 1 (after every step) and output_parts = true.
+        const std::string output_dir = "p0_merged_parts_output";
+        remove_vtp_frames(output_dir, 2);
+        sph::sim::DistributedRunOptions options;
+        options.steps = 2;
+        options.dt = sph::Real(0.001);
+        options.dt_max = sph::Real(0.001);
+        options.output_frequency = 1;
+        options.output_parts = true;
+        options.output_dir = output_dir;
+        options.automatic_dt = false;
+        options.halo_width = sph::Real(0.2);
+        options.format = sph::io::OutputFormat::VtkXmlPolyData;
+
+        auto run_rank = [&](int rank) {
+            sph::test::FakeComm comm(cluster, rank);
+            Solver solver(domain, params, &comm);
+            solver.particles() = make_rank_particles(rank);
+            sph::comm::SlabDecomposition local_slabs(0, 1, 2, true);
+            sph::sim::run_distributed(solver, local_slabs, comm, options);
+        };
+        std::thread t0(run_rank, 0);
+        std::thread t1(run_rank, 1);
+        t0.join();
+        t1.join();
+
+        check(!file_exists(output_dir + "/particles_000000.vtp"),
+              "positive frequency starts after the first step");
+        for (int step = 1; step <= 2; ++step) {
+            std::ostringstream base;
+            base << output_dir << "/particles_" << std::setw(6)
+                 << std::setfill('0') << step;
+            const std::string merged_path = base.str() + ".vtp";
+            const std::string part0_path = base.str() + "_r0.vtp";
+            const std::string part1_path = base.str() + "_r1.vtp";
+            check(file_exists(merged_path),
+                  "periodic merged frame was written");
+            check(file_exists(part0_path) && file_exists(part1_path),
+                  "output_parts=true writes every partition file");
+            const sph::Size merged_points =
+                vtp_point_count(read_text_file(merged_path));
+            const sph::Size part_points =
+                vtp_point_count(read_text_file(part0_path)) +
+                vtp_point_count(read_text_file(part1_path));
+            check(merged_points == 6 && part_points == 6,
+                  "merged frame matches the sum of partition files");
         }
-        std::ifstream rank0(output_dir + "/particles_000000_r0.vtp");
-        std::ifstream rank1(output_dir + "/particles_000000_r1.vtp");
-        check(rank0.good(), "rank 0 wrote a rank-local frame");
-        check(rank1.good(), "rank 1 wrote a rank-local frame");
     }
 
     {

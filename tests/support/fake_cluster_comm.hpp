@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -30,6 +31,8 @@ public:
         sum_.values.assign(static_cast<std::size_t>(size_), Real(0));
         max_.values.assign(static_cast<std::size_t>(size_), Real(0));
         bcast_.values.assign(static_cast<std::size_t>(size_), Real(0));
+        gather_.parts.assign(static_cast<std::size_t>(size_),
+                             std::vector<unsigned char>());
     }
 
     int size() const { return size_; }
@@ -79,6 +82,53 @@ public:
             return bcast_.generation > generation;
         });
         value = bcast_.results[generation];
+    }
+
+    // Concatenate each rank's payload in rank order and return the combined
+    // buffer on rank 0 only.  Zero-byte payloads participate in the rendezvous.
+    std::vector<unsigned char> gather_bytes(int rank, const void* data,
+                                            sph::Size bytes) {
+        validate_rank(rank);
+        if (bytes > 0 && data == nullptr) {
+            throw std::invalid_argument(
+                "FakeCluster::gather_bytes received null data");
+        }
+        std::vector<unsigned char> payload;
+        if (bytes > 0) {
+            const unsigned char* first =
+                static_cast<const unsigned char*>(data);
+            payload.assign(first, first + bytes);
+        }
+
+        std::unique_lock<std::mutex> lock(mutex_);
+        const int generation = gather_.generation;
+        gather_.parts[static_cast<std::size_t>(rank)] = std::move(payload);
+        ++gather_.arrived;
+        if (gather_.arrived == size_) {
+            std::vector<unsigned char> combined;
+            sph::Size total = 0;
+            for (int r = 0; r < size_; ++r) {
+                total += gather_.parts[static_cast<std::size_t>(r)].size();
+            }
+            combined.reserve(total);
+            for (int r = 0; r < size_; ++r) {
+                const std::vector<unsigned char>& part =
+                    gather_.parts[static_cast<std::size_t>(r)];
+                combined.insert(combined.end(), part.begin(), part.end());
+            }
+            gather_.results[generation] = std::move(combined);
+            gather_.parts.assign(static_cast<std::size_t>(size_),
+                                 std::vector<unsigned char>());
+            gather_.arrived = 0;
+            ++gather_.generation;
+            condition_.notify_all();
+        } else {
+            condition_.wait(lock, [this, generation] {
+                return gather_.generation > generation;
+            });
+        }
+        if (rank != 0) return std::vector<unsigned char>();
+        return gather_.results[generation];
     }
 
     // Matching is by (source, destination, tag).  Send and receive byte counts
@@ -183,6 +233,14 @@ private:
         int generation;
     };
 
+    struct GatherState {
+        GatherState() : arrived(0), generation(0) {}
+        std::vector<std::vector<unsigned char> > parts;
+        std::map<int, std::vector<unsigned char> > results;
+        int arrived;
+        int generation;
+    };
+
     void validate_rank(int rank) const {
         if (rank < 0 || rank >= size_) {
             throw std::out_of_range("FakeCluster rank is out of range");
@@ -228,6 +286,7 @@ private:
     ReduceState sum_;
     ReduceState max_;
     ReduceState bcast_;
+    GatherState gather_;
 
     std::map<MessageKey, std::deque<SendRequest> > pending_sends_;
     std::map<MessageKey, std::deque<std::shared_ptr<ReceiveRequest> > > pending_receives_;
@@ -257,6 +316,10 @@ public:
 
     void barrier() const override { cluster_->barrier(rank_); }
 
+    void abort(int code) const override {
+        throw std::runtime_error("FakeComm::abort(" + std::to_string(code) + ")");
+    }
+
     Real allreduce_sum(Real value) const override {
         return cluster_->allreduce_sum(rank_, value);
     }
@@ -274,6 +337,11 @@ public:
                    int source, int recv_tag) const override {
         cluster_->send_recv(rank_, send_data, send_count, dest, send_tag,
                             recv_data, recv_count, source, recv_tag);
+    }
+
+    std::vector<unsigned char> gather_bytes(const void* data,
+                                            sph::Size bytes) const override {
+        return cluster_->gather_bytes(rank_, data, bytes);
     }
 
 private:
