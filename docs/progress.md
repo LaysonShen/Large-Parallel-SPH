@@ -134,3 +134,9 @@ P1 的重点调整为 **离散格式、矩阵求解、湍流模型**，详见 [`
 - 启用 XSPH/shifting 后，8 MPI、`spacing=0.1`、3c 域、3000 步 NACA0012 0° WCSPH：`vmax≈1.00006`，`Cl≈8.5e-8`，`Cd≈-4.2e-5`，`rho_err≈0.319`，未再出现速度爆炸；证明均匀晶格 + 海绵层 + XSPH/shifting 的 WCSPH 路径可长期稳定运行。
 - 失稳根因：仅靠 XSPH/shifting 仍会在长时间后发生粒子对塌缩（0.05 间距约第 1089 步、0.1 间距约第 4758 步）；负压钳制、增强人工粘性或关闭 shifting 均不能解决，关闭 shifting 反而提前到第 941 步失稳。新增可配置 `minimum_separation` 局部最小间距约束（流体-流体各推开半个重叠量，流体-边界推开整个重叠量，单步位移限制为 0.25*min_distance），在 `finish_step` 与不可压步进中调用。
 - 最终验证：8 MPI、`spacing=0.1`、3c 域、`minimum_separation=0.05`、XSPH=0.1、shifting=0.05、δ-SPH=0.5、远场海绵层，NACA0012 0° 完成 10000 步（exit=0），每 100 步输出整体 CGNS 共 100 帧，`history.csv` 10001 行；末步 `vmax=1`、`rho_err≈0.252`、`Cl≈3.0e-6`、`Cd≈-4.58e-4`、`Cm≈-1.73e-6`，8 rank 粒子数约 472–486、`rank_imbalance≈0.012`。结果日志：`C:\Users\puxif\Desktop\Large-Parallel-SPH\log\wc_naca0_10000_final.log`；输出目录：`C:\Users\puxif\Desktop\Large-Parallel-SPH\log\wc_naca0_10000_final_out`。
+
+## 2026-12-22 圆柱算例与边界条件补充
+
+- CGNS 边界分类新增对称面识别：名称包含 `symmetry` 或类型为 `BCSymmetryPlane` 的边界映射为 `symmetry`，在求解器配置中映射为无穿透滑移壁面 `slip_wall`；`tests/test_io_writers.cpp` 新增合成结构化网格对称面断言并通过。
+- 8 MPI、`spacing=0.02`、D=0.1、Re≈100、带小扰动与体积力的 5000 步 WCSPH 圆柱算例完成（exit=0），输出 10 帧整体 CGNS 与 5000 行 history；`Cl≈±2e-3`、`Cd_mean≈0.0304`、`max_density_error≈0.638`，8 rank 粒子数约 917–948、平均不平衡约 0.019。算例稳定且负载均衡正常，但尚未发展出物理涡街，Cd 明显低于经典 Re=100 圆柱值，说明压力/密度精度仍是圆柱定量验证的主要缺口。
+- 将 `extrapolate_boundary_pressure` 集成到 WCSPH 步进并暴露 `boundary_pressure` 配置开关；1000 步圆柱对比中 Cd 仍约 0.03，说明仅靠边界压力外推不足以弥补当前 WCSPH 密度噪声对压力差的淹没。非定常圆柱参考仍由已验证的 LBM 路径给出（`Re=100`、`Cd≈1.105`、`St≈0.180`）。
