@@ -26,6 +26,7 @@ struct PressureProjectionResult {
     Real max_density_error;
     Real max_divergence_before;
     Real max_divergence_after;
+    Real max_velocity_change;
     Real pressure_min;
     Real pressure_max;
     Vec3 body_force;
@@ -35,7 +36,8 @@ struct PressureProjectionResult {
     PressureProjectionResult()
         : iterations(0), residual_norm(Real(0)), converged(false),
           max_density_error(Real(0)), max_divergence_before(Real(0)),
-          max_divergence_after(Real(0)), pressure_min(Real(0)),
+          max_divergence_after(Real(0)), max_velocity_change(Real(0)),
+          pressure_min(Real(0)),
           pressure_max(Real(0)), body_force(), body_moment(),
           circulation(Real(0)) {}
 };
@@ -376,6 +378,7 @@ PressureProjectionResult incompressible_pressure_projection(
 
         const Vec3 pi = position[i];
         Real diagonal = Real(0);
+
         host_cells.for_neighbors(i, pi, [&](Index jindex) {
             const Size j = static_cast<Size>(jindex);
             if (j == i || j >= n) return;
@@ -421,9 +424,9 @@ PressureProjectionResult incompressible_pressure_projection(
                     Real(2) * volume[i] * dot(r, grad) /
                     (dot(r, r) + epsilon);
                 diagonal -= coefficient;
-                has_fluid_dirichlet = true;
             }
         }
+
         if (!(diagonal > Real(0))) {
             builder.add(static_cast<Index>(i), static_cast<Index>(i), Real(1));
             continue;
@@ -581,6 +584,10 @@ PressureProjectionResult incompressible_pressure_projection(
             position[i] += (new_velocity - old_velocity) * dt;
         }
         velocity[i] = new_velocity;
+        const Real velocity_change = norm(new_velocity - old_velocity);
+        if (velocity_change > result.max_velocity_change) {
+            result.max_velocity_change = velocity_change;
+        }
         pressure[i] = solved_pressure[i];
         if (first_pressure) {
             result.pressure_min = solved_pressure[i];

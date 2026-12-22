@@ -345,6 +345,12 @@ std::string ensure_case(const std::string& input) {
             options.rho0 = sph::Real(1.225);
             options.smoothing_contrast = sph::Real(0);
             options.resample_spacing = sph::Real(-1);
+            const char* spacing_env = std::getenv("SPH_CGNS_SPACING");
+            if (spacing_env != nullptr) {
+                options.resample_spacing = static_cast<sph::Real>(std::atof(spacing_env));
+            }
+            const char* uniform_env = std::getenv("SPH_CGNS_UNIFORM");
+            options.uniform_lattice = uniform_env != nullptr && std::atoi(uniform_env) != 0;
             const char* clip_env = std::getenv("SPH_CGNS_CLIP_RADIUS");
             options.clip_radius = clip_env != nullptr
                 ? static_cast<sph::Real>(std::atof(clip_env))

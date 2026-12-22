@@ -553,6 +553,7 @@ Scene<Backend> make_particle_file(const io::Config& cfg) {
     std::vector<Real> fluid_masses;
     std::vector<Real> fluid_h;
     std::vector<Vec3> boundary_positions;
+    std::vector<Vec3> boundary_velocities;
     std::vector<Real> boundary_masses;
     std::vector<Real> boundary_h;
     Vec3 lo = data.position.front();
@@ -566,6 +567,7 @@ Scene<Backend> make_particle_file(const io::Config& cfg) {
         max_h = std::max(max_h, h);
         if (data.material[i] == material_boundary) {
             boundary_positions.push_back(p);
+            boundary_velocities.push_back(i < data.velocity.size() ? data.velocity[i] : Vec3());
             boundary_masses.push_back(data.mass[i]);
             boundary_h.push_back(h);
         } else {
@@ -590,6 +592,9 @@ Scene<Backend> make_particle_file(const io::Config& cfg) {
             scene.particles.velocity, true);
         for (Size i = 0; i < fluid_velocities.size(); ++i) {
             velocity[i] = fluid_velocities[i];
+        }
+        for (Size i = 0; i < boundary_velocities.size(); ++i) {
+            velocity[fluid_velocities.size() + i] = boundary_velocities[i];
         }
     }
     const Real extent_z = hi.z - lo.z;
