@@ -26,6 +26,7 @@ struct GhostParticle {
     Real mass;
     Real density;
     Real pressure;
+    Real h;
     Index material;
     int owner_rank;
 };
@@ -76,7 +77,8 @@ std::vector<GhostParticle> exchange_slab_halo(
         const SlabDecomposition& slabs,
         const Comm& comm,
         Real halo_width,
-        int tag = 100) {
+        int tag = 100,
+        const std::vector<Real>* smoothing_lengths = nullptr) {
     static_assert(std::is_trivially_copyable<GhostParticle>::value,
                   "GhostParticle must stay trivially copyable");
 
@@ -128,6 +130,9 @@ std::vector<GhostParticle> exchange_slab_halo(
         ghost.mass = mass[i];
         ghost.density = density[i];
         ghost.pressure = pressure[i];
+        ghost.h = (smoothing_lengths && i < smoothing_lengths->size())
+                      ? (*smoothing_lengths)[i]
+                      : Real(0);
         ghost.material = material[i];
         ghost.owner_rank = rank;
 

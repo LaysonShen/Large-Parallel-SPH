@@ -12,6 +12,7 @@
 #include "sph/data/particle_set.hpp"
 #include "sph/io/config.hpp"
 #include "sph/physics/sph_solver.hpp"
+#include "sph/preprocess/adaptive_lattice.hpp"
 #include "sph/preprocess/geometry.hpp"
 #include "sph/preprocess/lattice.hpp"
 #include "sph/preprocess/naca0012.hpp"
@@ -26,6 +27,7 @@ struct Scene {
     Domain domain;
     ParticleSet<Backend> particles;
     typename physics::SphSolver<Backend>::Params params;
+    std::vector<Real> smoothing_lengths;
 };
 
 namespace detail {
@@ -369,19 +371,28 @@ Scene<Backend> make_naca0012_flow(const io::Config& cfg) {
     const Real rotation = -angle;
     const Vec3 leading_edge =
         cfg.vec3("airfoil_leading_edge", Vec3(Real(0.5), Real(0), Real(0)));
-    const Vec3 lo = cfg.vec3("domain_min",
-                             Vec3(Real(-0.5), Real(-0.5), Real(0)));
-    const Vec3 hi = cfg.vec3("domain_max",
-                            Vec3(Real(2), Real(0.5), Real(0)));
+    const Vec3 center = leading_edge + Vec3(Real(0.5) * chord, Real(0), Real(0));
+    const bool graded = cfg.boolean("graded_lattice", false);
     const Vec3i periodic = cfg.vec3i("periodic", Vec3i(0, 0, 0));
     const Vec3 inflow =
         cfg.vec3("inflow_velocity", Vec3(Real(1), Real(0), Real(0)));
 
+    Vec3 lo(Real(-0.5), Real(-0.5), Real(0));
+    Vec3 hi(Real(2), Real(0.5), Real(0));
+    if (cfg.has("domain_min") && cfg.has("domain_max")) {
+        lo = cfg.vec3("domain_min", lo);
+        hi = cfg.vec3("domain_max", hi);
+    } else if (graded || cfg.has("far_field_radius")) {
+        const Real radius = cfg.real("far_field_radius", Real(10)) * chord;
+        if (!(radius > Real(0))) {
+            throw std::runtime_error("far_field_radius must be positive");
+        }
+        lo = center - Vec3(radius, radius, Real(0));
+        hi = center + Vec3(radius, radius, Real(0));
+    }
+
     Scene<Backend> scene;
     scene.domain = Domain(lo, hi, periodic);
-    const preprocess::BoxRegion domain_box(lo, hi);
-    const std::vector<Vec3> lattice =
-        preprocess::generate_lattice(domain_box, spacing, 2, lo);
 
     std::vector<Vec3> profile = preprocess::naca0012_surface(
         std::max(8, cfg.integer("surface_points", 80)), chord);
@@ -389,26 +400,120 @@ Scene<Backend> make_naca0012_flow(const io::Config& cfg) {
         profile[i] = detail::rotate_z(profile[i], rotation) + leading_edge;
     }
     profile.push_back(profile.front());
+    const Real boundary_spacing = cfg.real("surface_spacing", spacing);
     const std::vector<Vec3> boundary_positions =
-        preprocess::sample_polyline(profile, spacing);
+        preprocess::resample_polyline_by_arclength(profile, boundary_spacing);
 
-    std::vector<Vec3> fluid_positions;
-    for (Size i = 0; i < lattice.size(); ++i) {
-        const Vec3 p = lattice[i];
-        if (detail::inside_naca0012(p, leading_edge, chord, rotation,
-                                    Real(0.75) * spacing)) {
-            continue;
+    if (graded) {
+        const Real far_spacing = std::max(
+            spacing, cfg.real("far_spacing",
+                              std::max(Real(8) * spacing, chord)));
+        const Real wake_spacing = std::max(
+            spacing, std::min(far_spacing,
+                              cfg.real("wake_spacing", Real(2) * spacing)));
+        const Real refine_radius = cfg.real("refinement_radius", Real(2) * chord);
+        const Real boundary_layer_thickness =
+            cfg.real("boundary_layer_thickness", Real(0.1) * chord);
+        const Real wake_length = cfg.real("wake_length", Real(4) * chord);
+        const Real wake_half_width =
+            cfg.real("wake_half_width", Real(0.6) * chord);
+
+        auto surface_distance = [&](const Vec3& p) {
+            const Vec3 local = detail::rotate_z(p - leading_edge, -rotation);
+            if (local.x < Real(0)) {
+                return std::sqrt(local.x * local.x + local.y * local.y);
+            }
+            if (local.x > chord) {
+                const Real dx = local.x - chord;
+                return std::sqrt(dx * dx + local.y * local.y);
+            }
+            const Real yt = preprocess::naca4_thickness(
+                                local.x / chord, Real(0.12)) * chord;
+            return std::fabs(std::fabs(local.y) - yt);
+        };
+        auto exclude = [&](const Vec3& p) {
+            return detail::inside_naca0012(
+                p, leading_edge, chord, rotation, Real(0));
+        };
+        auto target_spacing = [&](const Vec3& p) {
+            Real target = far_spacing;
+            const Real d = surface_distance(p);
+            if (d <= refine_radius) {
+                target = spacing;
+                const Real bl = std::max(boundary_layer_thickness, spacing);
+                Real ratio = d / bl;
+                while (ratio > Real(1) && target < far_spacing) {
+                    target = std::min(far_spacing, Real(2) * target);
+                    ratio *= Real(0.5);
+                }
+            }
+            const Vec3 local = detail::rotate_z(p - leading_edge, -rotation);
+            if (local.x > chord && local.x < chord + wake_length &&
+                std::fabs(local.y) < wake_half_width) {
+                target = std::min(target, wake_spacing);
+            }
+            return std::max(target, spacing);
+        };
+        auto near_solid = [&](const Vec3& p) {
+            return surface_distance(p) < refine_radius;
+        };
+        const std::vector<preprocess::AdaptiveCell2D> cells =
+            preprocess::generate_adaptive_lattice_2d(
+                scene.domain, far_spacing, spacing, target_spacing,
+                exclude, near_solid);
+
+        std::vector<Vec3> fluid_positions;
+        std::vector<Real> fluid_masses;
+        std::vector<Real> fluid_h;
+        fluid_positions.reserve(cells.size());
+        fluid_masses.reserve(cells.size());
+        fluid_h.reserve(cells.size());
+        for (Size i = 0; i < cells.size(); ++i) {
+            fluid_positions.push_back(cells[i].center);
+            fluid_masses.push_back(rho0 * cells[i].dx * cells[i].dy);
+            fluid_h.push_back(Real(2) * std::max(cells[i].dx, cells[i].dy));
         }
-        fluid_positions.push_back(p);
+        std::vector<Real> boundary_masses(
+            boundary_positions.size(),
+            rho0 * boundary_spacing * boundary_spacing);
+        std::vector<Real> boundary_h(
+            boundary_positions.size(), Real(2) * boundary_spacing);
+        scene.particles = preprocess::build_graded_particles<Backend>(
+            fluid_positions, fluid_masses, fluid_h,
+            boundary_positions, boundary_masses, boundary_h,
+            rho0, &scene.smoothing_lengths);
+        {
+            backend::HostBuffer<Backend, Vec3> velocity(
+                scene.particles.velocity, true);
+            for (Size i = 0; i < fluid_positions.size(); ++i) {
+                velocity[i] = inflow;
+            }
+        }
+        detail::configure_params(scene, cfg, 2, Real(2) * far_spacing, rho0);
+    } else {
+        const preprocess::BoxRegion domain_box(lo, hi);
+        const std::vector<Vec3> lattice =
+            preprocess::generate_lattice(domain_box, spacing, 2, lo);
+        std::vector<Vec3> fluid_positions;
+        for (Size i = 0; i < lattice.size(); ++i) {
+            const Vec3 p = lattice[i];
+            if (detail::inside_naca0012(p, leading_edge, chord, rotation,
+                                        Real(0.75) * spacing)) {
+                continue;
+            }
+            fluid_positions.push_back(p);
+        }
+        scene.particles = preprocess::build_particles<Backend>(
+            fluid_positions, boundary_positions, spacing, rho0, 2);
+        {
+            backend::HostBuffer<Backend, Vec3> velocity(
+                scene.particles.velocity, true);
+            for (Size i = 0; i < fluid_positions.size(); ++i) {
+                velocity[i] = inflow;
+            }
+        }
+        detail::configure_params(scene, cfg, 2, h, rho0);
     }
-
-    scene.particles = preprocess::build_particles<Backend>(
-        fluid_positions, boundary_positions, spacing, rho0, 2);
-    {
-        backend::HostBuffer<Backend, Vec3> velocity(scene.particles.velocity, true);
-        for (Size i = 0; i < fluid_positions.size(); ++i) velocity[i] = inflow;
-    }
-    detail::configure_params(scene, cfg, 2, h, rho0);
     if (!cfg.has("gravity")) scene.params.gravity = Vec3();
     return scene;
 }

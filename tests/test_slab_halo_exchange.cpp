@@ -81,6 +81,7 @@ public:
     int size() const override { return size_; }
 
     void barrier() const override {}
+    void abort(int) const override {}
 
     sph::Real allreduce_sum(sph::Real value) const override { return value; }
     sph::Real allreduce_max(sph::Real value) const override { return value; }
@@ -151,6 +152,7 @@ public:
     int size() const override { return size_; }
 
     void barrier() const override {}
+    void abort(int) const override {}
 
     sph::Real allreduce_sum(sph::Real value) const override { return value; }
     sph::Real allreduce_max(sph::Real value) const override { return value; }

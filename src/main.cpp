@@ -140,6 +140,7 @@ int run(const std::string& path) {
     scene.params.inlet_ramp_time =
         cfg.real("inlet_ramp_time", sph::Real(0));
     scene.params.outlet_sponge = cfg.boolean("outlet_sponge", false);
+    scene.params.recycle_outflow = cfg.boolean("recycle_outflow", true);
     scene.params.outlet_sponge_width =
         cfg.real("outlet_sponge_width", sph::Real(0.1));
     scene.params.outlet_sponge_strength =
@@ -161,6 +162,9 @@ int run(const std::string& path) {
     sph::comm::MpiComm communicator;
     sph::sim::Simulation<Backend> simulation(scene.domain, scene.params, &communicator);
     simulation.solver().particles() = scene.particles;
+    if (!scene.smoothing_lengths.empty()) {
+        simulation.solver().set_smoothing_length(scene.smoothing_lengths);
+    }
 
     const sph::Real restitution =
         cfg.real("restitution", scene.params.restitution);
@@ -228,6 +232,12 @@ int run(const std::string& path) {
         simulation.solver().particles() =
             sph::comm::extract_slab_particles(
                 scene.particles, slabs, communicator.rank());
+        std::vector<sph::Real> local_smoothing;
+        if (!scene.smoothing_lengths.empty()) {
+            local_smoothing = sph::comm::extract_slab_smoothing_lengths(
+                scene.smoothing_lengths, scene.particles, slabs,
+                communicator.rank());
+        }
 
         sph::sim::DistributedRunOptions options;
         options.steps = steps;
@@ -273,8 +283,9 @@ int run(const std::string& path) {
         options.history_verbose =
             cfg.boolean("history_verbose", true);
 
-        sph::sim::run_distributed(simulation.solver(), slabs, communicator,
-                                  options);
+        sph::sim::run_distributed(
+            simulation.solver(), slabs, communicator, options,
+            local_smoothing.empty() ? nullptr : &local_smoothing);
         return 0;
     }
 

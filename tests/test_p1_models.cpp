@@ -7,6 +7,8 @@
 #include "sph/sph.hpp"
 #include "sph/physics/grid_fluid_solver.hpp"
 #include "sph/validation/vortex_panel.hpp"
+#include "sph/preprocess/adaptive_lattice.hpp"
+#include "sph/preprocess/polyline.hpp"
 
 namespace {
 
@@ -584,6 +586,53 @@ void test_particle_refinement() {
     }
     check(fine == 8 && coarse == 0,
           "second refinement preserves the first level's h");
+}
+void test_adaptive_lattice_and_polyline() {
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(2, 2, 0), sph::Vec3i(0, 0, 0));
+    const std::vector<sph::preprocess::AdaptiveCell2D> cells =
+        sph::preprocess::generate_adaptive_lattice_2d(
+            domain, Real(1), Real(0.25),
+            [](const Vec3& p) { return p.x < Real(1) ? Real(0.25) : Real(1); },
+            [](const Vec3& p) { return p.x > Real(1.25) && p.y > Real(1.25); },
+            [](const Vec3& p) { return p.x > Real(1.0) && p.y > Real(1.0); });
+    Real area = Real(0);
+    Real min_dx = Real(1e9);
+    Real max_dx = Real(0);
+    bool excluded_ok = true;
+    for (sph::Size i = 0; i < cells.size(); ++i) {
+        const sph::preprocess::AdaptiveCell2D& c = cells[i];
+        area += c.dx * c.dy;
+        if (c.dx < min_dx) min_dx = c.dx;
+        if (c.dx > max_dx) max_dx = c.dx;
+        if (c.center.x > Real(1.25) && c.center.y > Real(1.25)) {
+            excluded_ok = false;
+        }
+    }
+    check(cells.size() > 20, "adaptive lattice creates graded cells");
+    check(min_dx <= Real(0.25) + Real(1e-12),
+          "adaptive lattice reaches the requested fine spacing");
+    check(max_dx >= Real(0.999),
+          "adaptive lattice retains coarse far-field cells");
+    check(area > Real(3) && area < Real(4),
+          "adaptive lattice cell area remains bounded");
+    check(excluded_ok, "adaptive lattice excludes the solid interior");
+
+    const std::vector<Vec3> polyline = {
+        Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(1, 1, 0)};
+    const std::vector<Vec3> sampled =
+        sph::preprocess::resample_polyline_by_arclength(polyline, Real(0.25));
+    check(sampled.size() == 9,
+          "arc-length resampling produces uniform segment count");
+    check(norm(sampled.front()) < Real(1e-12) &&
+              norm(sampled.back() - Vec3(1, 1, 0)) < Real(1e-12),
+          "arc-length resampling keeps both endpoints");
+    Real max_gap = Real(0);
+    for (sph::Size i = 1; i < sampled.size(); ++i) {
+        const Real gap = norm(sampled[i] - sampled[i - 1]);
+        if (gap > max_gap) max_gap = gap;
+    }
+    check(std::fabs(max_gap - Real(0.25)) < Real(1e-12),
+          "arc-length resampling keeps uniform spacing");
 }
 void test_variable_smoothing_density() {
     const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0), sph::Vec3i(0, 0, 0));
@@ -2933,6 +2982,7 @@ int main() {
     test_particle_relaxation();
     test_continuity_mls_correction();
     test_particle_refinement();
+    test_adaptive_lattice_and_polyline();
     test_variable_smoothing_density();
     test_incompressible_projection();
     test_incompressible_solver_step();

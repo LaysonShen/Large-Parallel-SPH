@@ -61,6 +61,7 @@ public:
     int size() const override { return size_; }
 
     void barrier() const override {}
+    void abort(int) const override {}
 
     Real allreduce_sum(Real value) const override { return value; }
     Real allreduce_max(Real value) const override { return value; }

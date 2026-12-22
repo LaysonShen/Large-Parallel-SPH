@@ -86,6 +86,7 @@ public:
         linalg::SolverOptions implicit_viscosity_options;
         bool ghost_fluid_boundary;
         bool outlet_sponge;
+        bool recycle_outflow;
         Real outlet_sponge_width;
         Real outlet_sponge_strength;
         Real inlet_ramp_time;
@@ -136,7 +137,8 @@ public:
               implicit_viscosity_preconditioner(
                   linalg::PreconditionerKind::IluZero),
               implicit_viscosity_options(), ghost_fluid_boundary(false),
-              outlet_sponge(false), outlet_sponge_width(Real(0.1)),
+              outlet_sponge(false), recycle_outflow(true),
+              outlet_sponge_width(Real(0.1)),
               outlet_sponge_strength(Real(10)), inlet_ramp_time(Real(0)),
               dg_density_filter(false),
               dg_filter_strength(Real(0.5)), dg_cells_x(8), dg_cells_y(8),
@@ -264,8 +266,20 @@ public:
 
     void step_incompressible(Real dt) {
         rebuild_cells();
-        compute_density_summation();
-        density_initialized_ = true;
+        if (params_.density_scheme == math::DensityScheme::Summation ||
+            !density_initialized_) {
+            if (params_.density_scheme == math::DensityScheme::Summation) {
+                compute_density_summation();
+            }
+            density_initialized_ = true;
+        } else if (params_.density_scheme == math::DensityScheme::Mixed &&
+                   density_step_ % 10 == 0) {
+            compute_density_summation();
+            ++density_step_;
+        } else {
+            compute_density_continuity(dt);
+            ++density_step_;
+        }
         compute_acceleration(false);
         integrate(dt);
         validate_state("after integration");
@@ -1366,9 +1380,14 @@ private:
         const Size n = particles_.local_count;
         const Vec3View pos = particles_.position;
         const Vec3View vel = particles_.velocity;
+        const RealView density = particles_.density;
+        const RealView pressure = particles_.pressure;
         const IndexView material = particles_.material;
         const Domain domain = domain_;
         const boundary::BoundaryConditions bc = boundary_conditions_;
+        const bool recycle_outflow = params_.recycle_outflow;
+        const Real rho0 = params_.rho0;
+        const Real h = params_.h;
         Real ramp = Real(1);
         if (params_.inlet_ramp_time > Real(0)) {
             ramp = elapsed_time_ / params_.inlet_ramp_time;
@@ -1398,18 +1417,44 @@ private:
 
             Vec3 p = domain.wrap(pos(i));
             Vec3 v = vel(i);
+            bool recycled = false;
 
             if (domain.axis_active(0) && !domain.is_periodic(0)) {
-                boundary::apply_face_boundary(p.x, v, 0, domain.lower.x,
-                                              Real(-1), x_min);
-                boundary::apply_face_boundary(p.x, v, 0, domain.upper.x,
-                                              Real(1), x_max);
+                const bool can_recycle_x =
+                    recycle_outflow &&
+                    x_max.kind == boundary::BoundaryKind::Outlet &&
+                    (x_min.kind == boundary::BoundaryKind::Inlet ||
+                     x_min.kind == boundary::BoundaryKind::FarField);
+                if (can_recycle_x && p.x > domain.upper.x) {
+                    p.x = domain.lower.x + h;
+                    v = x_min.velocity;
+                    recycled = true;
+                } else {
+                    boundary::apply_face_boundary(p.x, v, 0, domain.lower.x,
+                                                  Real(-1), x_min);
+                    boundary::apply_face_boundary(p.x, v, 0, domain.upper.x,
+                                                  Real(1), x_max);
+                }
             }
             if (domain.axis_active(1) && !domain.is_periodic(1)) {
-                boundary::apply_face_boundary(p.y, v, 1, domain.lower.y,
-                                              Real(-1), y_min);
-                boundary::apply_face_boundary(p.y, v, 1, domain.upper.y,
-                                              Real(1), y_max);
+                const bool can_recycle_y =
+                    recycle_outflow &&
+                    y_min.kind == boundary::BoundaryKind::FarField &&
+                    y_max.kind == boundary::BoundaryKind::FarField;
+                if (can_recycle_y && p.y > domain.upper.y) {
+                    p.y = domain.lower.y + h;
+                    v = y_min.velocity;
+                    recycled = true;
+                } else if (can_recycle_y && p.y < domain.lower.y) {
+                    p.y = domain.upper.y - h;
+                    v = y_max.velocity;
+                    recycled = true;
+                } else {
+                    boundary::apply_face_boundary(p.y, v, 1, domain.lower.y,
+                                                  Real(-1), y_min);
+                    boundary::apply_face_boundary(p.y, v, 1, domain.upper.y,
+                                                  Real(1), y_max);
+                }
             }
             if (domain.axis_active(2) && !domain.is_periodic(2)) {
                 boundary::apply_face_boundary(p.z, v, 2, domain.lower.z,
@@ -1418,6 +1463,10 @@ private:
                                               Real(1), z_max);
             }
 
+            if (recycled) {
+                density(i) = rho0;
+                pressure(i) = Real(0);
+            }
             pos(i) = p;
             vel(i) = v;
         });

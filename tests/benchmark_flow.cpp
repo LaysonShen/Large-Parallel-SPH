@@ -951,6 +951,8 @@ int main(int argc, char** argv) {
     solver.particles() = scene.particles;
     if (!refinement_smoothing.empty()) {
         solver.set_smoothing_length(refinement_smoothing);
+    } else if (!scene.smoothing_lengths.empty()) {
+        solver.set_smoothing_length(scene.smoothing_lengths);
     }
     sph::boundary::BoundaryConditions boundaries;
     if (naca) {

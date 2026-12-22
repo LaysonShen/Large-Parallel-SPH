@@ -40,6 +40,33 @@ struct DistributedStepStats {
     comm::SlabMigrationStats migration;
 };
 
+// Move particles one slab at a time until every rank owns only particles
+// inside its current slab.  A single pass is insufficient after a large
+// load-balance boundary move: a particle can be several slabs away from its
+// new owner and would otherwise be forwarded only one rank per call.
+template <class Backend>
+comm::SlabMigrationStats migrate_slab_particles_until_settled(
+        ParticleSet<Backend>& particles,
+        const comm::SlabDecomposition& slabs,
+        const comm::Comm& communicator, int tag = 200, bool trace = false,
+        std::vector<Real>* smoothing_lengths = nullptr) {
+    comm::SlabMigrationStats total;
+    const int max_passes = std::max(1, slabs.size());
+    for (int pass = 0; pass < max_passes; ++pass) {
+        const comm::SlabMigrationStats step =
+            comm::migrate_slab_particles(particles, slabs, communicator,
+                                         tag, trace, smoothing_lengths);
+        total.sent_lower += step.sent_lower;
+        total.sent_upper += step.sent_upper;
+        total.received_lower += step.received_lower;
+        total.received_upper += step.received_upper;
+        const Real moved = communicator.allreduce_sum(
+            static_cast<Real>(step.sent_lower + step.sent_upper));
+        if (!(moved > Real(0))) break;
+    }
+    total.remaining = particles.size();
+    return total;
+}
 // One distributed solver step for a slab-decomposed particle set:
 //   halo exchange -> local+ghost neighbour search/solver -> owned extraction
 //   -> particle migration.
@@ -53,7 +80,8 @@ DistributedStepStats distributed_step(
         Real dt,
         Real halo_width,
         int halo_tag = 100,
-        int migration_tag = 200, bool trace = false) {
+        int migration_tag = 200, bool trace = false,
+        std::vector<Real>* smoothing_lengths = nullptr) {
     auto mark = [&](const char* phase) {
         if (!trace) return;
         std::cerr << "rank " << communicator.rank() << " " << phase
@@ -62,10 +90,21 @@ DistributedStepStats distributed_step(
     mark("halo_begin");
     const std::vector<comm::GhostParticle> ghosts =
         comm::exchange_slab_halo(solver.particles(), slabs, communicator,
-                                 halo_width, halo_tag);
+                                 halo_width, halo_tag,
+                                 smoothing_lengths);
     mark("halo_end");
 
     solver.particles() = comm::make_local_with_ghosts(solver.particles(), ghosts);
+    if (smoothing_lengths) {
+        std::vector<Real> local_h = *smoothing_lengths;
+        local_h.reserve(local_h.size() + ghosts.size());
+        for (Size g = 0; g < ghosts.size(); ++g) {
+            local_h.push_back(ghosts[g].h > Real(0)
+                                ? ghosts[g].h
+                                : solver.params().h);
+        }
+        solver.set_smoothing_length(local_h);
+    }
     mark("solve_begin");
     solver.step(dt);
     mark("solve_end");
@@ -75,8 +114,9 @@ DistributedStepStats distributed_step(
     DistributedStepStats stats;
     stats.ghost_count = ghosts.size();
     mark("migrate_begin");
-    stats.migration = comm::migrate_slab_particles(
-        solver.particles(), slabs, communicator, migration_tag);
+    stats.migration = migrate_slab_particles_until_settled(
+        solver.particles(), slabs, communicator, migration_tag, trace,
+        smoothing_lengths);
     mark("migrate_end");
     return stats;
 }
@@ -396,7 +436,8 @@ template <class Backend>
 void run_distributed(physics::SphSolver<Backend>& solver,
                      comm::SlabDecomposition& slabs,
                      const comm::Comm& communicator,
-                     const DistributedRunOptions& options) {
+                     const DistributedRunOptions& options,
+                     std::vector<Real>* smoothing_lengths = nullptr) {
     io::ensure_directory(options.output_dir);
     std::ofstream history;
     if (communicator.rank() == 0 && !options.history_file.empty()) {
@@ -410,7 +451,7 @@ void run_distributed(physics::SphSolver<Backend>& solver,
                << ",dt,iterations,residual,log10_residual,"
                << "divergence_before,divergence_after,"
                << "pressure_min,pressure_max,max_velocity,"
-               << "max_density_error,du_rel,drho_rel,dp_rel,cl,cd,cm,"
+               << "max_density_error,du_rel,drho_rel,dp_rel,cl,cd,cm,particles,rank_min,rank_max,rank_imbalance,"
                << "converged\n";
         history.flush();
     }
@@ -504,9 +545,10 @@ void run_distributed(physics::SphSolver<Backend>& solver,
                     solver.domain(), slabs, communicator, positions,
                     options.load_balance_bins);
             slabs = comm::SlabDecomposition(boundaries, slabs.periodic());
-            comm::migrate_slab_particles(solver.particles(), slabs,
-                                         communicator,
-                                         options.migration_tag);
+            migrate_slab_particles_until_settled(
+                solver.particles(), slabs, communicator,
+                options.migration_tag, options.trace_collectives,
+                smoothing_lengths);
         }
 
         const Real step_dt = options.automatic_dt
@@ -519,7 +561,8 @@ void run_distributed(physics::SphSolver<Backend>& solver,
         try {
             distributed_step(solver, slabs, communicator, step_dt,
                              options.halo_width, options.halo_tag,
-                             options.migration_tag, options.trace_collectives);
+                             options.migration_tag, options.trace_collectives,
+                             smoothing_lengths);
         } catch (const std::exception& error) {
             local_failed = true;
             failure_message = error.what();
@@ -560,6 +603,25 @@ void run_distributed(physics::SphSolver<Backend>& solver,
             communicator.allreduce_max(local_pressure_max);
         const Real pressure_abs =
             std::max(std::fabs(pressure_min), std::fabs(pressure_max));
+        const Real total_particles_real = communicator.allreduce_sum(
+            static_cast<Real>(solver.particles().local_count));
+        const Size total_particles =
+            static_cast<Size>(total_particles_real + Real(0.5));
+        const Real local_particles_real =
+            static_cast<Real>(solver.particles().local_count);
+        const Real max_rank_particles =
+            communicator.allreduce_max(local_particles_real);
+        const Real min_rank_particles =
+            -communicator.allreduce_max(-local_particles_real);
+        const Real mean_rank_particles =
+            communicator.size() > 0
+                ? total_particles_real / static_cast<Real>(communicator.size())
+                : Real(0);
+        const Real rank_imbalance =
+            max_rank_particles > Real(0)
+                ? (max_rank_particles - mean_rank_particles) /
+                      max_rank_particles
+                : Real(0);
         Real cl = Real(0);
         Real cd = Real(0);
         Real cm = Real(0);
@@ -653,7 +715,7 @@ void run_distributed(physics::SphSolver<Backend>& solver,
                         << max_velocity << ',' << max_density_error << ','
                         << velocity_change << ',' << density_change << ','
                         << pressure_change << ',' << cl << ',' << cd << ','
-                        << cm << ',' << (diverged ? 0 : 1) << '\n';
+                        << cm << ',' << total_particles << ',' << min_rank_particles << ',' << max_rank_particles << ',' << rank_imbalance << ',' << (diverged ? 0 : 1) << '\n';
                 history.flush();
             }
             if (options.history_verbose) {
@@ -670,7 +732,11 @@ void run_distributed(physics::SphSolver<Backend>& solver,
                           << " drho=" << density_change
                           << " dp=" << pressure_change
                           << " cl=" << cl << " cd=" << cd
-                          << " cm=" << cm;
+                          << " cm=" << cm
+                          << " p=" << total_particles
+                          << " pmin=" << min_rank_particles
+                          << " pmax=" << max_rank_particles
+                          << " imb=" << rank_imbalance;
                 if (diverged) std::cout << " DIVERGED";
                 std::cout << std::endl;
             }

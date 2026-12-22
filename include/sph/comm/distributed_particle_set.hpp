@@ -194,5 +194,23 @@ ParticleSet<Backend> extract_slab_particles(
     return select_particles(source, selected);
 }
 
+// Select the per-particle smoothing lengths matching extract_slab_particles.
+template <class Backend>
+std::vector<Real> extract_slab_smoothing_lengths(
+        const std::vector<Real>& source_h,
+        const ParticleSet<Backend>& source,
+        const SlabDecomposition& slabs,
+        int rank) {
+    typename Backend::template View<Vec3> position = source.position;
+    backend::HostBuffer<Backend, Vec3> host_position(position, false);
+    std::vector<Real> selected;
+    selected.reserve(source.local_count);
+    for (Size i = 0; i < source.local_count; ++i) {
+        if (slabs.owner_rank(host_position[i].x) == rank) {
+            selected.push_back(i < source_h.size() ? source_h[i] : Real(0));
+        }
+    }
+    return selected;
+}
 } // namespace comm
 } // namespace sph

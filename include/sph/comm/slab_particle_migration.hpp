@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <iostream>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -46,6 +47,7 @@ struct Payload {
     Real mass;
     Real density;
     Real pressure;
+    Real h;
     Index material;
 };
 
@@ -77,7 +79,8 @@ template <class Backend>
 SlabMigrationStats migrate_slab_particles(ParticleSet<Backend>& particles,
                                           const SlabDecomposition& slabs,
                                           const Comm& comm,
-                                          int tag = 200) {
+                                          int tag = 200, bool trace = false,
+                                          std::vector<Real>* smoothing_lengths = nullptr) {
     using slab_migration_detail::Payload;
 
     static_assert(std::is_trivially_copyable<Payload>::value,
@@ -119,6 +122,9 @@ SlabMigrationStats migrate_slab_particles(ParticleSet<Backend>& particles,
             payload.mass = Backend::template host_at<Real>(host_mass.host(), i);
             payload.density = Backend::template host_at<Real>(host_density.host(), i);
             payload.pressure = Backend::template host_at<Real>(host_pressure.host(), i);
+            payload.h = (smoothing_lengths && i < smoothing_lengths->size())
+                            ? (*smoothing_lengths)[i]
+                            : Real(0);
             payload.material = Backend::template host_at<Index>(host_material.host(), i);
         }
     }
@@ -176,8 +182,16 @@ SlabMigrationStats migrate_slab_particles(ParticleSet<Backend>& particles,
             throw std::length_error("slab migration payload exceeds int count range");
         }
 
+        if (trace) {
+            std::cerr << "rank " << rank << " migrate_exchange_begin peer="
+                      << peer << " tag=" << exchange_tag << std::endl;
+        }
         const std::vector<Payload> incoming =
             exchange_edge(comm, peer, outgoing, exchange_tag);
+        if (trace) {
+            std::cerr << "rank " << rank << " migrate_exchange_end peer="
+                      << peer << " tag=" << exchange_tag << std::endl;
+        }
 
         // For a two-rank periodic slab the same peer is both neighbours.
         // Count that exchange on the lower side so the two counters never
@@ -230,6 +244,12 @@ SlabMigrationStats migrate_slab_particles(ParticleSet<Backend>& particles,
 
     // Rebuild all SoA fields on the host and upload once.
     particles.resize(result.size());
+    if (smoothing_lengths) {
+        smoothing_lengths->resize(result.size());
+        for (Size i = 0; i < result.size(); ++i) {
+            (*smoothing_lengths)[i] = result[i].h;
+        }
+    }
     if (!result.empty()) {
         backend::HostVector<Backend, Vec3> host_position(result.size());
         backend::HostVector<Backend, Vec3> host_velocity(result.size());
