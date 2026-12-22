@@ -21,6 +21,7 @@
 #include "sph/math/viscosity.hpp"
 #include "sph/neighbor/cell_list.hpp"
 #include "sph/physics/eos.hpp"
+#include "sph/physics/forces.hpp"
 #include "sph/physics/implicit_viscosity.hpp"
 #include "sph/physics/pressure_projection.hpp"
 #include "sph/physics/grid_pressure_projection.hpp"
@@ -97,6 +98,7 @@ public:
         Vec3 dg_velocity;
         bool implicit_pressure;
         bool clamp_negative_pressure;
+        bool boundary_pressure_extrapolation;
         bool incompressible_projection;
         Real projection_relaxation;
         bool kutta_mode_constraint;
@@ -146,6 +148,7 @@ public:
               dg_filter_strength(Real(0.5)), dg_cells_x(8), dg_cells_y(8),
               dg_velocity(), implicit_pressure(false),
               clamp_negative_pressure(false),
+              boundary_pressure_extrapolation(false),
               incompressible_projection(false),
               projection_relaxation(Real(1)),
               kutta_mode_constraint(false),
@@ -692,6 +695,12 @@ private:
         });
     }
 
+    void extrapolate_pressure() {
+        if (!params_.boundary_pressure_extrapolation) return;
+        extrapolate_boundary_pressure(particles_, cells_, domain_, params_.h,
+                                     params_.dimension);
+    }
+
     void compute_acceleration(bool include_pressure = true) {
         const Size n = particles_.local_count;
         if (n == 0) return;
@@ -1085,6 +1094,7 @@ private:
         compute_density(dt);
         if (params_.dg_density_filter) apply_dg_density_filter(dt);
         compute_pressure();
+        extrapolate_pressure();
         compute_acceleration();
         integrate(dt);
         finish_step(dt);
@@ -1095,6 +1105,7 @@ private:
         compute_density(dt);
         if (params_.dg_density_filter) apply_dg_density_filter(dt);
         compute_pressure();
+        extrapolate_pressure();
         compute_acceleration();
         integrate_half_kick_and_drift(dt);
         // Re-evaluate forces at the new positions.  A zero density step keeps a
@@ -1103,6 +1114,7 @@ private:
         rebuild_cells();
         compute_density(Real(0));
         compute_pressure();
+        extrapolate_pressure();
         compute_acceleration();
         integrate_half_kick(dt);
         finish_step(dt);

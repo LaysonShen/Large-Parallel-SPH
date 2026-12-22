@@ -91,6 +91,8 @@ int run(const std::string& path) {
         cfg.boolean("implicit_pressure", false);
     scene.params.clamp_negative_pressure =
         cfg.boolean("clamp_negative_pressure", false);
+    scene.params.boundary_pressure_extrapolation =
+        cfg.boolean("boundary_pressure", false);
     scene.params.incompressible_projection =
         cfg.boolean("incompressible_projection", false);
     scene.params.projection_relaxation =
