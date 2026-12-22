@@ -308,6 +308,11 @@ int main() {
                             SPH_CGNS_ENUM(BCWall),
                             SPH_CGNS_ENUM(PointRange), 2, range,
                             &bc) == CG_OK);
+        CgnsSize symmetry_range[6] = {3, 1, 3, 3, 0, 0};
+        CHECK(cg_boco_write(mesh_fn, mesh_base, mesh_zone, "Symmetry",
+                            SPH_CGNS_ENUM(BCSymmetryPlane),
+                            SPH_CGNS_ENUM(PointRange), 2, symmetry_range,
+                            &bc) == CG_OK);
         CHECK(cg_close(mesh_fn) == CG_OK);
 
         sph::preprocess::CgnsParticleizationOptions options;
@@ -316,12 +321,14 @@ int main() {
             sph::preprocess::particleize_cgns(mesh_path, options);
         CHECK(result.fluid_count == 4);
 
-        CHECK(result.boundary_count == 3);
+        CHECK(result.boundary_count == 5);
         CHECK(result.dimension == 2);
         CHECK(result.wall_present);
 
         const auto y_min = result.face_kinds.find("y_min");
         CHECK(y_min != result.face_kinds.end() && y_min->second == "wall");
+        const auto x_max = result.face_kinds.find("x_max");
+        CHECK(x_max != result.face_kinds.end() && x_max->second == "symmetry");
         sph::Real fluid_mass = sph::Real(0);
         for (sph::Size i = 0; i < result.particles.material.size(); ++i) {
             if (result.particles.material[i] == sph::material_fluid) {

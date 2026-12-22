@@ -254,6 +254,11 @@ inline std::string classify_boundary(const std::string& name, BCType_t type) {
         type == SPH_CGNS_MESH_ENUM(BCOutflow)) {
         return "outlet";
     }
+    if (text.find("symmetry") != std::string::npos ||
+        text.find("symmetryplane") != std::string::npos ||
+        type == SPH_CGNS_MESH_ENUM(BCSymmetryPlane)) {
+        return "symmetry";
+    }
     if (text.find("far") != std::string::npos ||
         text.find("freestream") != std::string::npos ||
         type == SPH_CGNS_MESH_ENUM(BCFarfield)) {
