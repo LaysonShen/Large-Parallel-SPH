@@ -268,10 +268,9 @@ public:
         rebuild_cells();
         if (params_.density_scheme == math::DensityScheme::Summation ||
             !density_initialized_) {
-            if (params_.density_scheme == math::DensityScheme::Summation) {
-                compute_density_summation();
-            }
+            compute_density_summation();
             density_initialized_ = true;
+            ++density_step_;
         } else if (params_.density_scheme == math::DensityScheme::Mixed &&
                    density_step_ % 10 == 0) {
             compute_density_summation();

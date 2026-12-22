@@ -13,9 +13,14 @@
 #include <string>
 #include <vector>
 
+#include "sph/backend/serial_backend.hpp"
+#include "sph/core/domain.hpp"
 #include "sph/core/types.hpp"
 #include "sph/core/vec3.hpp"
+#include "sph/data/particle_set.hpp"
 #include "sph/io/particle_file.hpp"
+#include "sph/math/kernel.hpp"
+#include "sph/neighbor/cell_list.hpp"
 
 #if defined(SPH_HAS_CGNS)
 
@@ -151,6 +156,80 @@ inline Vec3 node_position(const std::vector<double>& x,
                 i < z.size() ? z[i] : Real(0));
 }
 
+// Rescale fluid masses so the SPH summation density is close to rho0.
+// Total fluid mass is restored after every iteration.  The cell list depends
+// only on positions and smoothing lengths, so it is built once.
+inline Real normalize_fluid_density(
+        std::vector<Vec3>& fluid_positions, std::vector<Real>& fluid_masses,
+        const std::vector<Real>& fluid_h,
+        const std::vector<Vec3>& boundary_positions,
+        const std::vector<Real>& boundary_masses,
+        const std::vector<Real>& boundary_h, int dimension,
+        const Vec3& lower, const Vec3& upper, Real rho0, int iterations) {
+    if (fluid_positions.empty()) return Real(0);
+    using NeighborBackend = backend::SerialBackend;
+    const Size fluid_count = fluid_positions.size();
+    const Size boundary_count = boundary_positions.size();
+    const Size total = fluid_count + boundary_count;
+
+    ParticleSet<NeighborBackend> particles;
+    particles.resize(total);
+    auto h_view = NeighborBackend::template make_view<Real>(total);
+    Real max_h = Real(0);
+    for (Size i = 0; i < fluid_count; ++i) {
+        particles.position[i] = fluid_positions[i];
+        h_view[i] = fluid_h[i];
+        max_h = std::max(max_h, fluid_h[i]);
+    }
+    for (Size i = 0; i < boundary_count; ++i) {
+        particles.position[fluid_count + i] = boundary_positions[i];
+        h_view[fluid_count + i] = boundary_h[i];
+        max_h = std::max(max_h, boundary_h[i]);
+    }
+    const Domain domain(lower, upper, Vec3i(0, 0, 0));
+    neighbor::CellList<NeighborBackend> cells;
+    cells.build(particles.position, h_view, total, domain, Real(2) * max_h);
+
+    Real initial_mass = Real(0);
+    for (Size i = 0; i < fluid_count; ++i) initial_mass += fluid_masses[i];
+    Real max_error = Real(0);
+    for (int iteration = 0; iteration < iterations; ++iteration) {
+        std::vector<Real> density(fluid_count, Real(0));
+        for (Size i = 0; i < fluid_count; ++i) {
+            const math::CubicSpline self_kernel(fluid_h[i], dimension);
+            Real rho = fluid_masses[i] * self_kernel.value(Real(0));
+            const Vec3 position = particles.position[i];
+            cells.for_neighbors(i, position, [&](Index neighbor) {
+                const Size j = static_cast<Size>(neighbor);
+                const Real h_j = h_view[j];
+                const Real h_ij = Real(0.5) * (fluid_h[i] + h_j);
+                const math::CubicSpline kernel(h_ij, dimension);
+                const Vec3 r = position - particles.position[j];
+                const Real distance = norm(r);
+                if (distance >= kernel.support_radius()) return;
+                const Real mass_j = j < fluid_count
+                    ? fluid_masses[j] : boundary_masses[j - fluid_count];
+                rho += mass_j * kernel.value(distance);
+            });
+            density[i] = rho > Real(1e-30) ? rho : Real(1e-30);
+        }
+        max_error = Real(0);
+        for (Size i = 0; i < fluid_count; ++i) {
+            const Real ratio = rho0 / density[i];
+            const Real factor = std::max(Real(0.25), std::min(Real(4),
+                std::sqrt(std::max(ratio, Real(1e-12)))));
+            fluid_masses[i] *= factor;
+            max_error = std::max(max_error, std::fabs(ratio - Real(1)));
+        }
+        Real total_mass = Real(0);
+        for (Size i = 0; i < fluid_count; ++i) total_mass += fluid_masses[i];
+        if (total_mass > Real(0) && initial_mass > Real(0)) {
+            const Real scale = initial_mass / total_mass;
+            for (Size i = 0; i < fluid_count; ++i) fluid_masses[i] *= scale;
+        }
+    }
+    return max_error;
+}
 inline std::string lower(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(),
                    [](unsigned char c) { return char(std::tolower(c)); });
@@ -211,14 +290,15 @@ struct CgnsParticleizationResult {
     bool wall_bounds;
     Real particle_spacing;
     Real clip_radius;
+    Real density_error;
     Size fluid_count;
     Size boundary_count;
 
     CgnsParticleizationResult()
         : lower(), upper(), dimension(2), face_kinds(), boundary_labels(),
           wall_present(false), wall_lower(), wall_upper(), wall_bounds(false),
-          particle_spacing(Real(0)), clip_radius(Real(0)), fluid_count(0),
-          boundary_count(0) {}
+          particle_spacing(Real(0)), clip_radius(Real(0)),
+          density_error(Real(0)), fluid_count(0), boundary_count(0) {}
 };
 
 inline CgnsParticleizationResult particleize_cgns(
@@ -602,6 +682,63 @@ inline CgnsParticleizationResult particleize_cgns(
         fluid_masses_all.swap(masses);
         fluid_h_all.swap(lengths);
     }
+    if (!(result.clip_radius > Real(0))) {
+        result.lower = Vec3(min_x, min_y, min_z);
+        result.upper = Vec3(max_x, max_y, max_z);
+    }
+    const Real extent_z = max_z - min_z;
+    const Real extent_xy = std::max(max_x - min_x, max_y - min_y);
+    result.dimension = extent_z <= Real(1e-10) * std::max(Real(1), extent_xy) ? 2 : 3;
+
+    if (options.smoothing_contrast > Real(1) && !fluid_h_all.empty()) {
+        std::vector<Real> sorted_h = fluid_h_all;
+        std::sort(sorted_h.begin(), sorted_h.end());
+        const Real h_mid = sorted_h[sorted_h.size() / 2];
+        const Real h_lo = h_mid / options.smoothing_contrast;
+        const Real h_hi = h_mid * options.smoothing_contrast;
+        for (Size i = 0; i < fluid_h_all.size(); ++i) {
+            fluid_h_all[i] = std::max(h_lo, std::min(h_hi, fluid_h_all[i]));
+        }
+    }
+
+    const Real boundary_h = fluid_h_all.empty()
+        ? Real(1e-3)
+        : *std::min_element(fluid_h_all.begin(), fluid_h_all.end());
+    std::vector<Vec3> boundary_positions;
+    std::vector<Real> boundary_masses;
+    std::vector<Real> boundary_h_values;
+    for (Size i = 0; i < result.particles.material.size(); ++i) {
+        if (result.particles.material[i] == material_boundary) {
+            result.particles.smoothing_length[i] = boundary_h;
+            result.particles.mass[i] = options.rho0 *
+                std::pow(boundary_h, static_cast<Real>(result.dimension));
+            boundary_positions.push_back(result.particles.position[i]);
+            boundary_masses.push_back(result.particles.mass[i]);
+            boundary_h_values.push_back(boundary_h);
+        }
+    }
+
+    result.density_error = normalize_fluid_density(
+        fluid_positions_all, fluid_masses_all, fluid_h_all,
+        boundary_positions, boundary_masses, boundary_h_values,
+        result.dimension, result.lower, result.upper, options.rho0, 12);
+
+    result.particles.position.clear();
+    result.particles.velocity.clear();
+    result.particles.mass.clear();
+    result.particles.smoothing_length.clear();
+    result.particles.density.clear();
+    result.particles.pressure.clear();
+    result.particles.material.clear();
+    for (Size i = 0; i < boundary_positions.size(); ++i) {
+        result.particles.position.push_back(boundary_positions[i]);
+        result.particles.velocity.push_back(Vec3());
+        result.particles.mass.push_back(boundary_masses[i]);
+        result.particles.smoothing_length.push_back(boundary_h_values[i]);
+        result.particles.density.push_back(options.rho0);
+        result.particles.pressure.push_back(Real(0));
+        result.particles.material.push_back(material_boundary);
+    }
     for (Size i = 0; i < fluid_positions_all.size(); ++i) {
         result.particles.position.push_back(fluid_positions_all[i]);
         result.particles.velocity.push_back(options.inflow_velocity);
@@ -611,49 +748,10 @@ inline CgnsParticleizationResult particleize_cgns(
         result.particles.pressure.push_back(options.pressure);
         result.particles.material.push_back(material_fluid);
     }
-
+    result.fluid_count = fluid_positions_all.size();
+    result.boundary_count = boundary_positions.size();
     if (result.particles.position.empty()) {
         throw std::runtime_error("CGNS mesh produced no SPH particles: " + path);
-    }
-    if (!(result.clip_radius > Real(0))) {
-        result.lower = Vec3(min_x, min_y, min_z);
-        result.upper = Vec3(max_x, max_y, max_z);
-    }
-    const Real extent_z = max_z - min_z;
-    const Real extent_xy = std::max(max_x - min_x, max_y - min_y);
-    result.dimension = extent_z <= Real(1e-10) * std::max(Real(1), extent_xy) ? 2 : 3;
-
-    // Boundary particles get a mass from the median fluid smoothing length.
-    std::vector<Real> fluid_h;
-    for (Size i = 0; i < result.particles.material.size(); ++i) {
-        if (result.particles.material[i] == material_fluid) {
-            fluid_h.push_back(result.particles.smoothing_length[i]);
-        }
-    }
-    std::sort(fluid_h.begin(), fluid_h.end());
-    const Real median_h = fluid_h.empty()
-        ? Real(1e-3) : fluid_h[fluid_h.size() / 2];
-    if (options.smoothing_contrast > Real(1)) {
-        const Real h_lo = median_h / options.smoothing_contrast;
-        const Real h_hi = median_h * options.smoothing_contrast;
-        for (Size i = 0; i < result.particles.smoothing_length.size(); ++i) {
-            if (result.particles.material[i] == material_fluid) {
-                result.particles.smoothing_length[i] = std::max(
-                    h_lo, std::min(h_hi, result.particles.smoothing_length[i]));
-            }
-        }
-    }
-    result.fluid_count = 0;
-    result.boundary_count = 0;
-    for (Size i = 0; i < result.particles.material.size(); ++i) {
-        if (result.particles.material[i] == material_fluid) {
-            ++result.fluid_count;
-        } else {
-            ++result.boundary_count;
-            result.particles.smoothing_length[i] = median_h;
-            result.particles.mass[i] = options.rho0 *
-                std::pow(median_h, static_cast<Real>(result.dimension));
-        }
     }
     return result;
 }

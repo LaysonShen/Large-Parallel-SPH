@@ -551,6 +551,9 @@ void run_distributed(physics::SphSolver<Backend>& solver,
                 smoothing_lengths);
         }
 
+        if (smoothing_lengths) {
+            solver.set_smoothing_length(*smoothing_lengths);
+        }
         const Real step_dt = options.automatic_dt
                                  ? solver.recommended_dt(options.dt_max)
                                  : options.dt;

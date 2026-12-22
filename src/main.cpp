@@ -99,6 +99,20 @@ int run(const std::string& path) {
         cfg.boolean("grid_projection", false);
     scene.params.projection_grid_spacing =
         cfg.real("projection_grid_spacing", sph::Real(0));
+    const std::string pressure_solver =
+        cfg.string("implicit_pressure_solver", "bicgstab");
+    scene.params.implicit_pressure_solver =
+        pressure_solver == "gmres" ? sph::linalg::SolverKind::Gmres
+        : pressure_solver == "cg" ? sph::linalg::SolverKind::ConjugateGradient
+                                 : sph::linalg::SolverKind::BiCGSTAB;
+    const std::string pressure_preconditioner =
+        cfg.string("implicit_pressure_preconditioner", "ilu0");
+    scene.params.implicit_pressure_preconditioner =
+        pressure_preconditioner == "jacobi" ? sph::linalg::PreconditionerKind::Jacobi
+        : pressure_preconditioner == "ssor" ? sph::linalg::PreconditionerKind::Ssor
+        : pressure_preconditioner == "amg" ? sph::linalg::PreconditionerKind::Amg
+        : pressure_preconditioner == "ilu" ? sph::linalg::PreconditionerKind::Ilu
+                                           : sph::linalg::PreconditionerKind::IluZero;
     scene.params.implicit_pressure_options.relative_tolerance =
         cfg.real("implicit_pressure_tolerance", sph::Real(1e-8));
     scene.params.implicit_pressure_options.max_iterations =
@@ -346,7 +360,8 @@ std::string ensure_case(const std::string& input) {
                 cfg_path, particle_name, result, options);
             std::cout << "particleized " << cgns_path << " -> " << cfg_path
                       << " (" << result.fluid_count << " fluid, "
-                      << result.boundary_count << " boundary particles)\n";
+                      << result.boundary_count << " boundary particles, max density error "
+                      << result.density_error << ")\n";
             for (std::size_t i = 0; i < result.boundary_labels.size(); ++i) {
                 std::cout << "  BC " << result.boundary_labels[i] << "\n";
             }
