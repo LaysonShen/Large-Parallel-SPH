@@ -1924,7 +1924,56 @@ void test_wall_function_coupling() {
     check(with_wall_function < without_wall_function,
           "wall function adds near-wall tangential damping");
 }
-void test_turbulence_transport() {
+void test_dynamic_boundary_density() {
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0),
+                             sph::Vec3i(0, 0, 0));
+    auto run = [&](bool dynamic_boundary) {
+        sph::physics::SphSolver<B>::Params params;
+        params.dimension = 2;
+        params.h = Real(0.1);
+        params.rho0 = Real(1000);
+        params.c0 = Real(20);
+        params.gravity = Vec3();
+        params.alpha = Real(0);
+        params.kinematic_viscosity = Real(0);
+        params.density_scheme = sph::math::DensityScheme::Continuity;
+        params.clamp_negative_pressure = true;
+        params.dynamic_boundary_density = dynamic_boundary;
+        sph::physics::SphSolver<B> solver(domain, params);
+        sph::ParticleSet<B>& particles = solver.particles();
+        particles.resize(2);
+        const Vec3 fluid_position(Real(0.55), Real(0.5), 0);
+        const Vec3 boundary_position(Real(0.45), Real(0.5), 0);
+        particles.position[0] = fluid_position;
+        particles.velocity[0] = Vec3(Real(1), 0, 0);
+        particles.mass[0] = Real(2.5);
+        particles.density[0] = Real(1000);
+        particles.pressure[0] = Real(0);
+        particles.material[0] = sph::material_fluid;
+        particles.position[1] = boundary_position;
+        particles.velocity[1] = Vec3();
+        particles.mass[1] = Real(2.5);
+        particles.density[1] = Real(1000);
+        particles.pressure[1] = Real(0);
+        particles.material[1] = sph::material_boundary;
+        solver.reset_density();
+        solver.step(Real(1e-6));
+        particles.position[0] = fluid_position;
+        particles.position[1] = boundary_position;
+        particles.velocity[0] = Vec3(Real(1), 0, 0);
+        particles.velocity[1] = Vec3();
+        particles.density[0] = Real(1000);
+        particles.density[1] = Real(1000);
+        for (int step = 0; step < 3; ++step) solver.step(Real(1e-5));
+        return particles.density[1];
+    };
+    const Real static_density = run(false);
+    const Real dynamic_density = run(true);
+    check(std::fabs(static_density - Real(1000)) < Real(1e-6),
+          "static boundary density stays fixed");
+    check(std::fabs(dynamic_density - static_density) > Real(1e-6),
+          "dynamic boundary density responds to neighboring fluid motion");
+}void test_turbulence_transport() {
     const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0), sph::Vec3i(1, 1, 0));
     sph::physics::SphSolver<B>::Params params;
     params.dimension = 2;
@@ -3068,6 +3117,7 @@ int main() {
     test_vortex_panel();
     test_scheme_matrix();
     test_wall_function_coupling();
+    test_dynamic_boundary_density();
     test_density_diffusion();
     test_euler1d_weno_hllc();
     test_euler2d_directional_split();
