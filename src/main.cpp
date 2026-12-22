@@ -329,6 +329,7 @@ std::string ensure_case(const std::string& input) {
         if (communicator.rank() == 0) {
             sph::preprocess::CgnsParticleizationOptions options;
             options.rho0 = sph::Real(1.225);
+            options.smoothing_contrast = sph::Real(0);
             options.resample_spacing = sph::Real(-1);
             const char* clip_env = std::getenv("SPH_CGNS_CLIP_RADIUS");
             options.clip_radius = clip_env != nullptr

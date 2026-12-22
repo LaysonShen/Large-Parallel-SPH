@@ -471,8 +471,8 @@ public:
 
 private:
     void rebuild_cells() {
-        cells_.build(particles_.position, particles_.count, domain_,
-                     Real(2) * params_.h);
+        cells_.build(particles_.position, smoothing_length_, particles_.count,
+                     domain_, Real(2) * params_.h);
     }
 
     void compute_density(Real dt) {

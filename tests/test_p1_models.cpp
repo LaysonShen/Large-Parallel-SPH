@@ -680,6 +680,28 @@ void test_adaptive_lattice_and_polyline() {
     check(std::fabs(max_gap - Real(0.25)) < Real(1e-12),
           "arc-length resampling keeps uniform spacing");
 }
+void test_hierarchical_cell_list() {
+    const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0), sph::Vec3i(0, 0, 0));
+    sph::ParticleSet<B> particles;
+    particles.resize(2);
+    particles.position[0] = Vec3(0.2, 0.2, 0);
+    particles.position[1] = Vec3(0.3, 0.2, 0);
+
+    auto hview = B::template make_view<Real>(2);
+    sph::backend::HostVector<B, Real> host_h(2);
+    host_h[0] = Real(0.05);
+    host_h[1] = Real(0.1);
+    sph::backend::upload(hview, host_h);
+
+    sph::neighbor::CellList<B> cells;
+    cells.build(particles.position, hview, 2, domain, Real(0.2));
+
+    int count = 0;
+    cells.for_neighbors(0, particles.position[0], [&](sph::Index j) {
+        if (j == sph::Index(1)) ++count;
+    });
+    check(count == 1, "hierarchical cell list finds a variable-h neighbour");
+}
 void test_variable_smoothing_density() {
     const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0), sph::Vec3i(0, 0, 0));
     sph::ParticleSet<B> particles;
@@ -3029,6 +3051,7 @@ int main() {
     test_continuity_mls_correction();
     test_particle_refinement();
     test_adaptive_lattice_and_polyline();
+    test_hierarchical_cell_list();
     test_variable_smoothing_density();
     test_incompressible_projection();
     test_incompressible_solver_step();
