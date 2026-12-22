@@ -345,8 +345,19 @@ Scene<Backend> make_cylinder_flow(const io::Config& cfg) {
     scene.particles = preprocess::build_particles<Backend>(
         fluid_positions, boundary_positions, spacing, rho0, 2);
     {
+        const Real perturbation = cfg.real("perturbation", Real(0));
+        const Real sigma = std::max(Real(0.5) * diameter, spacing);
         backend::HostBuffer<Backend, Vec3> velocity(scene.particles.velocity, true);
-        for (Size i = 0; i < fluid_positions.size(); ++i) velocity[i] = inflow;
+        for (Size i = 0; i < fluid_positions.size(); ++i) {
+            velocity[i] = inflow;
+            if (perturbation != Real(0)) {
+                const Vec3 d = fluid_positions[i] - center;
+                const Real r2 = d.x * d.x + d.y * d.y;
+                const Real g = std::exp(-r2 / (Real(2) * sigma * sigma));
+                velocity[i].x += -perturbation * (d.y / sigma) * g;
+                velocity[i].y += perturbation * (d.x / sigma) * g;
+            }
+        }
     }
     detail::configure_params(scene, cfg, 2, h, rho0);
     if (!cfg.has("gravity")) scene.params.gravity = Vec3();
