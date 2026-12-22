@@ -149,3 +149,11 @@ P1 的重点调整为 **离散格式、矩阵求解、湍流模型**，详见 [`
   - 启用 DBP 且关闭边界压力外推：`max_density_error` 从约 0.64 降至 0.274，末步 0.180；1000 步时 `Cd≈1.34`，5000 步全程 `Cd_mean≈1.264`，末步 `Cd≈0.809`，`Cl` 范围约 `[-0.125, 0.115]`；8 rank 平均不平衡 0.0137，无迁移停滞。
   - 启用 DBP 且同时开启边界压力外推：5000 步 `Cd_mean≈1.01`、末步约 0.73，说明当前压力外推会削弱壁面压力差；最优组合为 DBP + 关闭外推。
 - 仍未解决：圆柱 Cl 尚无可辨识的周期涡街，`St` 未建立；`Cd_mean≈1.264` 仍比 Re=100 经典值低约 5%，需要继续降低密度噪声并验证更长时间/更细粒子间距下的非定常脱落。
+
+## 2026-12-23 History 字段与守恒量说明
+
+- `history.csv` 每步输出：`iteration,pseudo_time,dt,iterations,residual,log10_residual,divergence_before,divergence_after,pressure_min,pressure_max,max_velocity,max_density_error,du_rel,drho_rel,dp_rel,cl,cd,cm,particles,rank_min,rank_max,rank_imbalance,converged`。
+- 当前最终基准走 WCSPH 路径，没有线性压力投影子迭代，因此 `iterations=0`、`residual=0`、`log10_residual=-300` 是“无线性求解”的哨兵值；物理收敛应看 `du_rel`、`drho_rel`、`dp_rel` 与 `max_density_error`。
+- 质量守恒：粒子化采用统一粒子质量 `rho0*spacing^2`，求解过程不修改质量，`particles` 列保持常数（NACA 3840、圆柱 7494），因此总质量守恒由构造保证。
+- 动量/受力：`max_velocity` 与 `du_rel` 监控速度演化，`cl/cd/cm` 每步输出；动态边界粒子密度（DBP）使壁面压力随流体压缩变化，圆柱 5000 步 `Cd_mean` 从约 0.03 提升到约 1.264。
+- 8 MPI 负载均衡：`rank_min/rank_max/rank_imbalance` 每步记录；NACA 10000 步最终不平衡 0.0123、全程最大 0.186，圆柱 5000 步平均不平衡约 0.0137、无迁移停滞。
