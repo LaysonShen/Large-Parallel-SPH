@@ -191,10 +191,11 @@ struct CgnsParticleizationOptions {
     Real pressure;
     Real smoothing_contrast;
     Real resample_spacing;
+    Real clip_radius;
     CgnsParticleizationOptions()
         : rho0(Real(1.225)), inflow_velocity(Real(1), Real(0), Real(0)),
           pressure(Real(0)), smoothing_contrast(Real(8)),
-          resample_spacing(Real(0)) {}
+          resample_spacing(Real(0)), clip_radius(Real(0)) {}
 };
 
 struct CgnsParticleizationResult {
@@ -209,13 +210,15 @@ struct CgnsParticleizationResult {
     Vec3 wall_upper;
     bool wall_bounds;
     Real particle_spacing;
+    Real clip_radius;
     Size fluid_count;
     Size boundary_count;
 
     CgnsParticleizationResult()
         : lower(), upper(), dimension(2), face_kinds(), boundary_labels(),
           wall_present(false), wall_lower(), wall_upper(), wall_bounds(false),
-          particle_spacing(Real(0)), fluid_count(0), boundary_count(0) {}
+          particle_spacing(Real(0)), clip_radius(Real(0)), fluid_count(0),
+          boundary_count(0) {}
 };
 
 inline CgnsParticleizationResult particleize_cgns(
@@ -493,6 +496,59 @@ inline CgnsParticleizationResult particleize_cgns(
         }
     }
 
+    Real clip = options.clip_radius;
+    if (clip < Real(0) && result.wall_bounds) {
+        const Real chord = std::max(result.wall_upper.x - result.wall_lower.x,
+                                    result.wall_upper.y - result.wall_lower.y);
+        clip = Real(10) * std::max(chord, Real(1e-6));
+    }
+    if (clip > Real(0) && result.wall_bounds) {
+        const Vec3 center = (result.wall_lower + result.wall_upper) * Real(0.5);
+        const Real margin = clip;
+        std::vector<Vec3> kept_positions;
+        std::vector<Real> kept_masses;
+        std::vector<Real> kept_h;
+        for (Size i = 0; i < fluid_positions_all.size(); ++i) {
+            const Vec3 p = fluid_positions_all[i];
+            if (std::fabs(p.x - center.x) <= margin &&
+                std::fabs(p.y - center.y) <= margin &&
+                std::fabs(p.z - center.z) <= margin) {
+                kept_positions.push_back(p);
+                kept_masses.push_back(fluid_masses_all[i]);
+                kept_h.push_back(fluid_h_all[i]);
+            }
+        }
+        fluid_positions_all.swap(kept_positions);
+        fluid_masses_all.swap(kept_masses);
+        fluid_h_all.swap(kept_h);
+
+        io::ParticleFileData kept_boundary;
+        for (Size i = 0; i < result.particles.position.size(); ++i) {
+            const Vec3 p = result.particles.position[i];
+            if (std::fabs(p.x - center.x) > margin ||
+                std::fabs(p.y - center.y) > margin ||
+                std::fabs(p.z - center.z) > margin) {
+                continue;
+            }
+            kept_boundary.position.push_back(p);
+            kept_boundary.velocity.push_back(result.particles.velocity[i]);
+            kept_boundary.mass.push_back(result.particles.mass[i]);
+            kept_boundary.smoothing_length.push_back(
+                result.particles.smoothing_length[i]);
+            kept_boundary.density.push_back(result.particles.density[i]);
+            kept_boundary.pressure.push_back(result.particles.pressure[i]);
+            kept_boundary.material.push_back(result.particles.material[i]);
+        }
+        result.particles = kept_boundary;
+        result.lower = Vec3(center.x - margin, center.y - margin, min_z);
+        result.upper = Vec3(center.x + margin, center.y + margin, max_z);
+        result.face_kinds.clear();
+        result.face_kinds["x_min"] = "farfield";
+        result.face_kinds["x_max"] = "farfield";
+        result.face_kinds["y_min"] = "farfield";
+        result.face_kinds["y_max"] = "farfield";
+        result.clip_radius = clip;
+    }
     Real resample = options.resample_spacing;
     if (resample < Real(0)) {
         const Real characteristic = result.wall_bounds
@@ -559,8 +615,10 @@ inline CgnsParticleizationResult particleize_cgns(
     if (result.particles.position.empty()) {
         throw std::runtime_error("CGNS mesh produced no SPH particles: " + path);
     }
-    result.lower = Vec3(min_x, min_y, min_z);
-    result.upper = Vec3(max_x, max_y, max_z);
+    if (!(result.clip_radius > Real(0))) {
+        result.lower = Vec3(min_x, min_y, min_z);
+        result.upper = Vec3(max_x, max_y, max_z);
+    }
     const Real extent_z = max_z - min_z;
     const Real extent_xy = std::max(max_x - min_x, max_y - min_y);
     result.dimension = extent_z <= Real(1e-10) * std::max(Real(1), extent_xy) ? 2 : 3;
@@ -615,6 +673,9 @@ inline void write_particleized_case(const std::string& cfg_path,
     out << "particle_file = " << particle_file_name << "\n";
     if (result.particle_spacing > Real(0)) {
         out << "resample_spacing = " << result.particle_spacing << "\n";
+    }
+    if (result.clip_radius > Real(0)) {
+        out << "clip_radius = " << result.clip_radius << "\n";
     }
     out << "dimension = " << result.dimension << "\n";
     out << "domain_min = " << result.lower.x << ' ' << result.lower.y << ' ' << result.lower.z << "\n";

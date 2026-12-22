@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -329,6 +330,10 @@ std::string ensure_case(const std::string& input) {
             sph::preprocess::CgnsParticleizationOptions options;
             options.rho0 = sph::Real(1.225);
             options.resample_spacing = sph::Real(-1);
+            const char* clip_env = std::getenv("SPH_CGNS_CLIP_RADIUS");
+            options.clip_radius = clip_env != nullptr
+                ? static_cast<sph::Real>(std::atof(clip_env))
+                : sph::Real(-1);
             const sph::preprocess::CgnsParticleizationResult result =
                 sph::preprocess::particleize_cgns(cgns_path, options);
             const std::string particle_path = base + ".particles";
