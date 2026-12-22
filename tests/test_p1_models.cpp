@@ -701,6 +701,13 @@ void test_hierarchical_cell_list() {
         if (j == sph::Index(1)) ++count;
     });
     check(count == 1, "hierarchical cell list finds a variable-h neighbour");
+    const sph::neighbor::HostCellList host_cells(cells);
+    int host_count = 0;
+    host_cells.for_neighbors(0, particles.position[0], [&](sph::Index j) {
+        if (j == sph::Index(1)) ++host_count;
+    });
+    check(host_count == 1,
+          "host hierarchical cell list finds a variable-h neighbour");
 }
 void test_variable_smoothing_density() {
     const sph::Domain domain(Vec3(0, 0, 0), Vec3(1, 1, 0), sph::Vec3i(0, 0, 0));
