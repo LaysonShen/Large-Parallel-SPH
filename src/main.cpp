@@ -87,6 +87,8 @@ int run(const std::string& path) {
         cfg.integer("implicit_viscosity_max_iterations", 1000);
     scene.params.implicit_pressure =
         cfg.boolean("implicit_pressure", false);
+    scene.params.clamp_negative_pressure =
+        cfg.boolean("clamp_negative_pressure", false);
     scene.params.incompressible_projection =
         cfg.boolean("incompressible_projection", false);
     scene.params.projection_relaxation =
@@ -95,6 +97,8 @@ int run(const std::string& path) {
         cfg.real("xsph_strength", sph::Real(0));
     scene.params.particle_shifting =
         cfg.real("particle_shifting", sph::Real(0));
+    scene.params.minimum_separation =
+        cfg.real("minimum_separation", sph::Real(0));
     scene.params.grid_projection =
         cfg.boolean("grid_projection", false);
     scene.params.projection_grid_spacing =
@@ -351,6 +355,8 @@ std::string ensure_case(const std::string& input) {
             }
             const char* uniform_env = std::getenv("SPH_CGNS_UNIFORM");
             options.uniform_lattice = uniform_env != nullptr && std::atoi(uniform_env) != 0;
+            const char* normalize_env = std::getenv("SPH_CGNS_NORMALIZE");
+            options.normalize_density = normalize_env == nullptr || std::atoi(normalize_env) != 0;
             const char* clip_env = std::getenv("SPH_CGNS_CLIP_RADIUS");
             options.clip_radius = clip_env != nullptr
                 ? static_cast<sph::Real>(std::atof(clip_env))

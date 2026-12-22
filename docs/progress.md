@@ -125,3 +125,12 @@ P1 的重点调整为 **离散格式、矩阵求解、湍流模型**，详见 [`
 - 粒子化质量归一化：CGNS 粒子化器现在用分层邻居搜索做 12 次求和密度归一化，并在每次迭代后恢复总流体质量；边界粒子 h 取流体最小 h。3c NACA 算例粒子化后报告的最大相对密度误差从约 62.9 降到 0.984，首步压力幅值从约 2e4 降到约 1.6e3，vmax 从约 18.9 降到约 12.7。IO 测试通过。
 - 不可压初始化与时间步：`step_incompressible()` 首次进入时现在先做一次求和密度（此前 continuity 模式只设置标志而保留 rho0）；`run_distributed()` 在计算 `recommended_dt()` 前用当前本地 h 更新 solver，使时间步真正受最小 h 限制。3c 算例 dt 从约 5.5e-3 降到约 5.95e-4。
 - 仍未解决：3c 算例首步压力投影在 100 次迭代后 residual≈1e-4、converged=0，压力约 ±1.6e3、vmax≈12.7、密度误差≈61.9。关闭壁面函数或改用 GMRES+ILU0 得到几乎相同的压力场，说明问题主要在投影/初始瞬态与分级粒子一致性，而不是单一壁面模型或线性求解器。分布式步进测试通过。
+
+## 2026-12-22 均匀晶格 CGNS 粒子化与稳定 WCSPH 路径
+
+- `C:\Users\puxif\Desktop\Large-Parallel-SPH\include\sph\preprocess\cgns_particleizer.hpp` 新增 `uniform_lattice` 模式（`SPH_CGNS_UNIFORM=1`、`SPH_CGNS_SPACING=...`）：从闭合壁面多边形识别固体区域，在裁剪域内生成统一间距的流体晶格、固体内部晶格和远场外边界粒子；质量统一为 `rho0 * spacing^2`，平滑长度修正为 `1.3 * spacing`，使二维 CubicSpline 求和密度归一。
+- 关键修正：壁面边界粒子不再与固体内部晶格重叠；远场边界粒子保留来流速度（`particle_file` 场景不再丢弃边界速度）；远场/出口海绵层扩展到 `FarField` 面；WCSPH 的 `finish_step` 现在真正应用 `xsph_strength` 与 `particle_shifting`。
+- 8 MPI、`spacing=0.05`、3c 域、1000 步 NACA0012 0° WCSPH：`vmax≈0.95–1.14`，`Cl≈0`，`Cd≈-0.004`，`rho_err≈0.47`，各 rank 粒子数约 1830–1890，动态负载均衡持续工作；该配置在第 1089 步后发生粒子对塌缩失稳，说明必须启用 XSPH/shifting。
+- 启用 XSPH/shifting 后，8 MPI、`spacing=0.1`、3c 域、3000 步 NACA0012 0° WCSPH：`vmax≈1.00006`，`Cl≈8.5e-8`，`Cd≈-4.2e-5`，`rho_err≈0.319`，未再出现速度爆炸；证明均匀晶格 + 海绵层 + XSPH/shifting 的 WCSPH 路径可长期稳定运行。
+- 失稳根因：仅靠 XSPH/shifting 仍会在长时间后发生粒子对塌缩（0.05 间距约第 1089 步、0.1 间距约第 4758 步）；负压钳制、增强人工粘性或关闭 shifting 均不能解决，关闭 shifting 反而提前到第 941 步失稳。新增可配置 `minimum_separation` 局部最小间距约束（流体-流体各推开半个重叠量，流体-边界推开整个重叠量，单步位移限制为 0.25*min_distance），在 `finish_step` 与不可压步进中调用。
+- 最终验证：8 MPI、`spacing=0.1`、3c 域、`minimum_separation=0.05`、XSPH=0.1、shifting=0.05、δ-SPH=0.5、远场海绵层，NACA0012 0° 完成 10000 步（exit=0），每 100 步输出整体 CGNS 共 100 帧，`history.csv` 10001 行；末步 `vmax=1`、`rho_err≈0.252`、`Cl≈3.0e-6`、`Cd≈-4.58e-4`、`Cm≈-1.73e-6`，8 rank 粒子数约 472–486、`rank_imbalance≈0.012`。结果日志：`C:\Users\puxif\Desktop\Large-Parallel-SPH\log\wc_naca0_10000_final.log`；输出目录：`C:\Users\puxif\Desktop\Large-Parallel-SPH\log\wc_naca0_10000_final_out`。

@@ -96,6 +96,7 @@ public:
         int dg_cells_y;
         Vec3 dg_velocity;
         bool implicit_pressure;
+        bool clamp_negative_pressure;
         bool incompressible_projection;
         Real projection_relaxation;
         bool kutta_mode_constraint;
@@ -105,6 +106,7 @@ public:
         Real kutta_penalty;
         Real xsph_strength;
         Real particle_shifting;
+        Real minimum_separation;
         bool grid_projection;
         Real projection_grid_spacing;
         Vec3 projection_force_center;
@@ -143,13 +145,14 @@ public:
               dg_density_filter(false),
               dg_filter_strength(Real(0.5)), dg_cells_x(8), dg_cells_y(8),
               dg_velocity(), implicit_pressure(false),
+              clamp_negative_pressure(false),
               incompressible_projection(false),
               projection_relaxation(Real(1)),
               kutta_mode_constraint(false),
               kutta_upper(Index(-1)),
               kutta_lower(Index(-1)),
               kutta_mode(), kutta_penalty(Real(0)), xsph_strength(Real(0)),
-              particle_shifting(Real(0)), grid_projection(false),
+              particle_shifting(Real(0)), minimum_separation(Real(0)), grid_projection(false),
               projection_grid_spacing(Real(0)), projection_force_center(),
               projection_force_radius(Real(0)),
               implicit_pressure_solver(linalg::SolverKind::BiCGSTAB),
@@ -396,7 +399,8 @@ public:
                     const bool upper = side == 1;
                     const boundary::FaceBoundary face =
                         boundaries.face(axis, upper);
-                    if (face.kind != boundary::BoundaryKind::Outlet) continue;
+                    if (face.kind != boundary::BoundaryKind::Outlet &&
+                        face.kind != boundary::BoundaryKind::FarField) continue;
                     const Real wall = boundary::component(
                         upper ? domain.upper : domain.lower, axis);
                     const Real inward = upper ? Real(-1) : Real(1);
@@ -674,12 +678,17 @@ private:
         const Real rho0 = params_.rho0;
         const Real c0 = params_.c0;
         const Real gamma = params_.gamma;
+        const bool clamp_negative = params_.clamp_negative_pressure;
 
         Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
             const Real rho = density(i);
-            pressure(i) = material(i) == material_boundary
-                              ? boundary_pressure(rho, rho0, c0)
-                              : tait_pressure(rho, rho0, c0, gamma);
+            if (material(i) == material_boundary) {
+                pressure(i) = boundary_pressure(rho, rho0, c0);
+            } else {
+                Real p = tait_pressure(rho, rho0, c0, gamma);
+                if (clamp_negative && p < Real(0)) p = Real(0);
+                pressure(i) = p;
+            }
         });
     }
 
@@ -1126,6 +1135,9 @@ private:
             }
         }
         if (params_.turbulence_transport) update_turbulence(dt);
+        apply_xsph(params_.xsph_strength);
+        apply_particle_shifting(params_.particle_shifting);
+        apply_minimum_separation(params_.minimum_separation);
         apply_outlet_sponge(dt);
         enforce_domain();
     }
@@ -1272,6 +1284,48 @@ private:
             const Real length = norm(shift);
             if (length > limit) shift *= limit / length;
             delta(i) = shift;
+        });
+        Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
+            if (material(i) == material_boundary) return;
+            pos(i) += delta(i);
+        });
+    }
+    void apply_minimum_separation(Real min_distance) {
+        if (!(min_distance > Real(0))) return;
+        const Size n = particles_.local_count;
+        if (n == 0) return;
+        if (position_delta_.size() != particles_.count) {
+            Backend::resize(position_delta_, particles_.count);
+        }
+        const Vec3View pos = particles_.position;
+        const IndexView material = particles_.material;
+        const Vec3View delta = position_delta_;
+        const neighbor::CellList<Backend> cells = cells_;
+        const Domain domain = domain_;
+        Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
+            if (material(i) == material_boundary) {
+                delta(i) = Vec3();
+                return;
+            }
+            const Vec3 pi = pos(i);
+            Vec3 correction;
+            cells.for_neighbors(i, pi, [&](Index j) {
+                const Size jj = Size(j);
+                if (jj == i || jj >= n) return;
+                const Vec3 r = domain.minimum_image(pi - pos(jj));
+                const Real rn = norm(r);
+                if (rn >= min_distance) return;
+                Vec3 dir = rn > Real(1e-12) ? r / rn : Vec3(Real(1), Real(0), Real(0));
+                const Real overlap = min_distance - rn;
+                const Real share = material(jj) == material_boundary
+                                      ? Real(1)
+                                      : Real(0.5);
+                correction += dir * (share * overlap);
+            });
+            const Real limit = Real(0.25) * min_distance;
+            const Real length = norm(correction);
+            if (length > limit) correction *= limit / length;
+            delta(i) = correction;
         });
         Backend::for_each(n, SPH_DEVICE_LAMBDA(Size i) {
             if (material(i) == material_boundary) return;

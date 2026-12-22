@@ -287,11 +287,12 @@ struct CgnsParticleizationOptions {
     Real resample_spacing;
     Real clip_radius;
     bool uniform_lattice;
+    bool normalize_density;
     CgnsParticleizationOptions()
         : rho0(Real(1.225)), inflow_velocity(Real(1), Real(0), Real(0)),
           pressure(Real(0)), smoothing_contrast(Real(8)),
           resample_spacing(Real(0)), clip_radius(Real(0)),
-          uniform_lattice(false) {}
+          uniform_lattice(false), normalize_density(true) {}
 };
 
 struct CgnsParticleizationResult {
@@ -417,7 +418,7 @@ inline CgnsParticleizationResult particleize_cgns(
                             center *= Real(1) / static_cast<Real>(vertices.size());
                             cell_centers.push_back(center);
                             cell_measure.push_back(measure);
-                            cell_h.push_back(Real(2) * std::pow(measure, Real(1) / static_cast<Real>(phys_dim)));
+                            cell_h.push_back(Real(1.3) * std::pow(measure, Real(1) / static_cast<Real>(phys_dim)));
                         }
                     }
                 }
@@ -451,7 +452,7 @@ inline CgnsParticleizationResult particleize_cgns(
                         center *= Real(1) / static_cast<Real>(vertices.size());
                         cell_centers.push_back(center);
                         cell_measure.push_back(measure);
-                        cell_h.push_back(Real(2) * std::pow(measure, Real(1) / static_cast<Real>(phys_dim)));
+                        cell_h.push_back(Real(1.3) * std::pow(measure, Real(1) / static_cast<Real>(phys_dim)));
                     }
                 }
             }
@@ -676,6 +677,16 @@ inline CgnsParticleizationResult particleize_cgns(
             throw std::runtime_error(
                 "uniform_lattice requires a closed 2D wall boundary");
         }
+        Real polygon_area2 = Real(0);
+        for (Size i = 0; i < wall_polygon.size(); ++i) {
+            const Vec3& a = wall_polygon[i];
+            const Vec3& b = wall_polygon[(i + 1) % wall_polygon.size()];
+            polygon_area2 += a.x * b.y - b.x * a.y;
+        }
+        if (std::fabs(polygon_area2) <= Real(1e-14)) {
+            throw std::runtime_error(
+                "uniform_lattice requires a non-degenerate closed wall polygon");
+        }
         Real spacing = options.resample_spacing;
         if (spacing <= Real(0)) {
             const Real characteristic = result.wall_bounds
@@ -802,7 +813,7 @@ inline CgnsParticleizationResult particleize_cgns(
             } else {
                 positions.push_back(p);
                 masses.push_back(fluid_masses_all[i]);
-                lengths.push_back(std::max(Real(2) * resample, fluid_h_all[i]));
+                lengths.push_back(std::max(Real(1.3) * resample, fluid_h_all[i]));
                 const std::array<long long, 2> key = {{ix, iy}};
                 buckets[key].push_back(positions.size() - 1);
             }
@@ -850,7 +861,7 @@ inline CgnsParticleizationResult particleize_cgns(
         }
     }
 
-    if (uniform_lattice_ready) {
+    if (uniform_lattice_ready || !options.normalize_density) {
         result.density_error = Real(0);
     } else {
         result.density_error = normalize_fluid_density(
@@ -947,9 +958,12 @@ inline void write_particleized_case(const std::string& cfg_path,
         out << "reference_density = " << options.rho0 << "\n";
     }
     out << "density_scheme = continuity\n";
-    out << "density_diffusion = 0.1\n";
-    out << "incompressible_projection = true\n";
-    out << "projection_relaxation = 0.2\n";
+    out << "density_diffusion = 0.5\n";
+    out << "incompressible_projection = false\n";
+    out << "projection_relaxation = 1.0\n";
+    out << "outlet_sponge = true\n";
+    out << "outlet_sponge_width = " << (Real(8) * max_h) << "\n";
+    out << "outlet_sponge_strength = 10\n";
     out << "xsph_strength = 0.1\n";
     out << "particle_shifting = 0.01\n";
     out << "kinematic_viscosity = 0.001\n";
@@ -957,7 +971,7 @@ inline void write_particleized_case(const std::string& cfg_path,
     out << "implicit_pressure_max_iterations = 100\n";
     out << "dt = 0\n";
     out << "dt_max = 0.05\n";
-    out << "load_balance_interval = 5\n";
+    out << "load_balance_interval = 10\n";
     out << "load_balance_bins = 4096\n";
     out << "steady = true\n";
     out << "history_interval = 1\n";

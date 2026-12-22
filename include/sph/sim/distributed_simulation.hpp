@@ -4,7 +4,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
-#include <cstdio>
 #include <thread>
 #include <cstring>
 #include <fstream>
@@ -350,15 +349,12 @@ void particle_diagnostics(const physics::SphSolver<Backend>& solver,
     pressure_min = Real(0);
     pressure_max = Real(0);
     bool first_pressure = true;
-    Vec3 worst_position;
     const ParticleSet<Backend>& particles = solver.particles();
     typename ParticleSet<Backend>::Vec3View velocity_view = particles.velocity;
-    typename ParticleSet<Backend>::Vec3View position_view = particles.position;
     typename ParticleSet<Backend>::RealView density_view = particles.density;
     typename ParticleSet<Backend>::RealView pressure_view = particles.pressure;
     typename ParticleSet<Backend>::IndexView material_view = particles.material;
     backend::HostBuffer<Backend, Vec3> velocity(velocity_view, false);
-    backend::HostBuffer<Backend, Vec3> position(position_view, false);
     backend::HostBuffer<Backend, Real> density(density_view, false);
     backend::HostBuffer<Backend, Real> pressure(pressure_view, false);
     backend::HostBuffer<Backend, Index> material(material_view, false);
@@ -370,7 +366,6 @@ void particle_diagnostics(const physics::SphSolver<Backend>& solver,
         const Real density_error = std::fabs(density[i] - rho) / rho;
         if (density_error > max_density_error) {
             max_density_error = density_error;
-            worst_position = position[i];
         }
         if (first_pressure || pressure[i] < pressure_min) {
             pressure_min = pressure[i];
@@ -379,12 +374,6 @@ void particle_diagnostics(const physics::SphSolver<Backend>& solver,
             pressure_max = pressure[i];
         }
         first_pressure = false;
-    }
-    if (std::getenv("SPH_DEBUG_DENSITY") != nullptr) {
-        std::fprintf(stderr, "worst_density_error=%.6f at %.6f %.6f\\n",
-                     static_cast<double>(max_density_error),
-                     static_cast<double>(worst_position.x),
-                     static_cast<double>(worst_position.y));
     }
 }
 } // namespace distributed_detail
