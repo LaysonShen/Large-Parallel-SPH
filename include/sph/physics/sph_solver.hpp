@@ -1488,7 +1488,8 @@ private:
             if (domain.axis_active(0) && !domain.is_periodic(0)) {
                 const bool can_recycle_x =
                     recycle_outflow &&
-                    x_max.kind == boundary::BoundaryKind::Outlet &&
+                    (x_max.kind == boundary::BoundaryKind::Outlet ||
+                     x_max.kind == boundary::BoundaryKind::FarField) &&
                     (x_min.kind == boundary::BoundaryKind::Inlet ||
                      x_min.kind == boundary::BoundaryKind::FarField);
                 if (can_recycle_x && p.x > domain.upper.x) {

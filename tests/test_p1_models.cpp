@@ -61,8 +61,16 @@ void test_boundary_faces() {
         Vec3 v(1, 2, 0);
         apply_face_boundary(y, v, 1, 1, Real(1),
                             FaceBoundary::far_field(Vec3(7, 8, 0)));
+        check(v.x == Real(1) && v.y == Real(2),
+              "far field outflow keeps its velocity");
+    }
+    {
+        Real y = -1;
+        Vec3 v(1, 2, 0);
+        apply_face_boundary(y, v, 1, 0, Real(-1),
+                            FaceBoundary::far_field(Vec3(7, 8, 0)));
         check(v.x == Real(7) && v.y == Real(8),
-              "far field imposes its velocity");
+              "far field inflow imposes its velocity");
     }
     {
         Real y = -1;

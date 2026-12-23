@@ -329,7 +329,7 @@ std::string lower_copy(std::string value) {
     return value;
 }
 
-std::string ensure_case(const std::string& input) {
+std::string ensure_case(const std::string& input, bool force_particleize = false) {
     std::string base = input;
     const std::string lower = lower_copy(input);
     if (lower.size() >= 4 && lower.substr(lower.size() - 4) == ".cfg") {
@@ -339,7 +339,7 @@ std::string ensure_case(const std::string& input) {
     }
     const std::string cfg_path = base + ".cfg";
     const std::string cgns_path = base + ".cgns";
-    if (!file_exists(cfg_path)) {
+    if (force_particleize || !file_exists(cfg_path)) {
         if (!file_exists(cgns_path)) {
             throw std::runtime_error(
                 "neither SPH domain file '" + cfg_path +
@@ -357,7 +357,13 @@ std::string ensure_case(const std::string& input) {
                 options.resample_spacing = static_cast<sph::Real>(std::atof(spacing_env));
             }
             const char* uniform_env = std::getenv("SPH_CGNS_UNIFORM");
-            options.uniform_lattice = uniform_env != nullptr && std::atoi(uniform_env) != 0;
+            const char* graded_env = std::getenv("SPH_CGNS_GRADED");
+            options.graded_lattice = graded_env != nullptr && std::atoi(graded_env) != 0;
+            options.uniform_lattice = (uniform_env != nullptr && std::atoi(uniform_env) != 0) || options.graded_lattice;
+            const char* near_env = std::getenv("SPH_CGNS_NEAR_SPACING");
+            if (near_env != nullptr) options.near_spacing = static_cast<sph::Real>(std::atof(near_env));
+            const char* far_env = std::getenv("SPH_CGNS_FAR_SPACING");
+            if (far_env != nullptr) options.far_spacing = static_cast<sph::Real>(std::atof(far_env));
             const char* normalize_env = std::getenv("SPH_CGNS_NORMALIZE");
             options.normalize_density = normalize_env == nullptr || std::atoi(normalize_env) != 0;
             const char* clip_env = std::getenv("SPH_CGNS_CLIP_RADIUS");
@@ -368,6 +374,23 @@ std::string ensure_case(const std::string& input) {
                 sph::preprocess::particleize_cgns(cgns_path, options);
             const std::string particle_path = base + ".particles";
             sph::io::write_particle_file(particle_path, result.particles);
+#if defined(SPH_HAS_CGNS)
+            {
+                const std::string cgns_particle_path = base + "_particles.cgns";
+                sph::ParticleSet<sph::backend::SerialBackend> particle_set;
+                particle_set.resize(result.particles.position.size());
+                for (std::size_t i = 0; i < result.particles.position.size(); ++i) {
+                    particle_set.position[i] = result.particles.position[i];
+                    particle_set.velocity[i] = i < result.particles.velocity.size() ? result.particles.velocity[i] : sph::Vec3();
+                    particle_set.mass[i] = i < result.particles.mass.size() ? result.particles.mass[i] : sph::Real(0);
+                    particle_set.density[i] = i < result.particles.density.size() ? result.particles.density[i] : sph::Real(0);
+                    particle_set.pressure[i] = i < result.particles.pressure.size() ? result.particles.pressure[i] : sph::Real(0);
+                    particle_set.material[i] = i < result.particles.material.size() ? result.particles.material[i] : sph::material_fluid;
+                }
+                sph::io::write_cgns(cgns_particle_path, particle_set);
+                std::cout << "  CGNS particles -> " << cgns_particle_path << "\n";
+            }
+#endif
             std::string particle_name = particle_path;
             const std::size_t slash = particle_name.find_last_of("/\\");
             if (slash != std::string::npos) particle_name = particle_name.substr(slash + 1);
@@ -395,7 +418,7 @@ int run_case(const std::string& input) {
 }
 
 int particleize_case(const std::string& input) {
-    const std::string cfg = ensure_case(input);
+    const std::string cfg = ensure_case(input, true);
     std::cout << "SPH domain ready: " << cfg << "\n";
     return 0;
 }

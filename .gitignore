@@ -6,3 +6,7 @@ out_*/
 *.log
 .deps/
 log/
+examples/naca0012/*.cfg
+examples/naca0012/*.particles
+examples/naca0012/*_particles.cgns
+examples/naca0012/*_out/

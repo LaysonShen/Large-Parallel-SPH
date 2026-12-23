@@ -292,12 +292,17 @@ struct CgnsParticleizationOptions {
     Real resample_spacing;
     Real clip_radius;
     bool uniform_lattice;
+    bool graded_lattice;
+    Real near_spacing;
+    Real far_spacing;
     bool normalize_density;
     CgnsParticleizationOptions()
         : rho0(Real(1.225)), inflow_velocity(Real(1), Real(0), Real(0)),
           pressure(Real(0)), smoothing_contrast(Real(8)),
           resample_spacing(Real(0)), clip_radius(Real(0)),
-          uniform_lattice(false), normalize_density(true) {}
+          uniform_lattice(false), graded_lattice(false),
+          near_spacing(Real(0.02)), far_spacing(Real(2.0)),
+          normalize_density(true) {}
 };
 
 struct CgnsParticleizationResult {
@@ -692,7 +697,7 @@ inline CgnsParticleizationResult particleize_cgns(
             throw std::runtime_error(
                 "uniform_lattice requires a non-degenerate closed wall polygon");
         }
-        Real spacing = options.resample_spacing;
+        Real spacing = options.graded_lattice ? options.near_spacing : options.resample_spacing;
         if (spacing <= Real(0)) {
             const Real characteristic = result.wall_bounds
                 ? std::max(result.wall_upper.x - result.wall_lower.x,
@@ -707,62 +712,153 @@ inline CgnsParticleizationResult particleize_cgns(
         std::vector<Vec3> lattice_positions;
         std::vector<Real> lattice_masses;
         std::vector<Real> lattice_h;
-        std::vector<Vec3> solid_lattice;
-        const long long nx = static_cast<long long>(
-            std::floor((upper.x - lower.x) / spacing));
-        const long long ny = static_cast<long long>(
-            std::floor((upper.y - lower.y) / spacing));
-        for (long long j = 0; j < ny; ++j) {
-            const Real y = lower.y + (static_cast<Real>(j) + Real(0.5)) * spacing;
-            for (long long i = 0; i < nx; ++i) {
-                const Real x = lower.x + (static_cast<Real>(i) + Real(0.5)) * spacing;
-                const Vec3 p(x, y, lower.z);
-                if (point_in_polygon_2d(p, wall_polygon)) {
-                    solid_lattice.push_back(p);
-                    continue;
+        std::vector<Vec3> boundary_positions;
+        std::vector<Real> boundary_masses;
+        std::vector<Real> boundary_h;
+        if (options.graded_lattice) {
+            const Vec3 center = result.wall_bounds
+                ? (result.wall_lower + result.wall_upper) * Real(0.5)
+                : Vec3(Real(0.5) * (lower.x + upper.x), Real(0.5) * (lower.y + upper.y), lower.z);
+            const Real near_s = spacing;
+            const Real far_s = std::max(near_s, options.far_spacing);
+            auto make_axis = [&](Real lo, Real hi, Real c) {
+                std::vector<Real> axis;
+                std::vector<Real> right;
+                right.push_back(c);
+                const Real max_dist = std::max(hi - c, c - lo);
+                const Real slope = max_dist > Real(0) ? (far_s - near_s) / max_dist : Real(0);
+                Real pos = c;
+                while (pos < hi) {
+                    const Real d = pos - c;
+                    const Real s = std::min(far_s, near_s + slope * d);
+                    if (!(s > Real(1e-14))) break;
+                    pos = (pos + s >= hi) ? hi : pos + s;
+                    right.push_back(pos);
                 }
-                lattice_positions.push_back(p);
-                lattice_masses.push_back(uniform_mass);
-                lattice_h.push_back(uniform_h);
+                std::vector<Real> left;
+                left.push_back(c);
+                pos = c;
+                while (pos > lo) {
+                    const Real d = c - pos;
+                    const Real s = std::min(far_s, near_s + slope * d);
+                    if (!(s > Real(1e-14))) break;
+                    pos = (pos - s <= lo) ? lo : pos - s;
+                    left.push_back(pos);
+                }
+                for (int k = static_cast<int>(left.size()) - 1; k >= 1; --k) {
+                    axis.push_back(left[static_cast<std::size_t>(k)]);
+                }
+                for (std::size_t k = 0; k < right.size(); ++k) axis.push_back(right[k]);
+                return axis;
+            };
+            const std::vector<Real> xs = make_axis(lower.x, upper.x, center.x);
+            const std::vector<Real> ys = make_axis(lower.y, upper.y, center.y);
+            for (std::size_t j = 0; j + 1 < ys.size(); ++j) {
+                const Real dy = ys[j + 1] - ys[j];
+                for (std::size_t i = 0; i + 1 < xs.size(); ++i) {
+                    const Real dx = xs[i + 1] - xs[i];
+                    const Real area = dx * dy;
+                    if (!(area > Real(0))) continue;
+                    const Vec3 p(Real(0.5) * (xs[i] + xs[i + 1]),
+                                 Real(0.5) * (ys[j] + ys[j + 1]), lower.z);
+                    const Real mass = options.rho0 * area;
+                    const Real h = Real(1.3) * std::sqrt(area);
+                    if (point_in_polygon_2d(p, wall_polygon)) {
+                        boundary_positions.push_back(p);
+                        boundary_masses.push_back(mass);
+                        boundary_h.push_back(h);
+                    } else {
+                        lattice_positions.push_back(p);
+                        lattice_masses.push_back(mass);
+                        lattice_h.push_back(h);
+                    }
+                }
+            }
+            const Real dy_first = ys.size() > 1 ? ys[1] - ys[0] : near_s;
+            const Real dy_last = ys.size() > 1 ? ys[ys.size() - 1] - ys[ys.size() - 2] : near_s;
+            for (std::size_t i = 0; i + 1 < xs.size(); ++i) {
+                const Real dx = xs[i + 1] - xs[i];
+                const Real xm = Real(0.5) * (xs[i] + xs[i + 1]);
+                boundary_positions.push_back(Vec3(xm, lower.y, lower.z));
+                boundary_masses.push_back(options.rho0 * dx * dy_first);
+                boundary_h.push_back(Real(1.3) * std::sqrt(dx * dy_first));
+                boundary_positions.push_back(Vec3(xm, upper.y, lower.z));
+                boundary_masses.push_back(options.rho0 * dx * dy_last);
+                boundary_h.push_back(Real(1.3) * std::sqrt(dx * dy_last));
+            }
+            const Real dx_first = xs.size() > 1 ? xs[1] - xs[0] : near_s;
+            const Real dx_last = xs.size() > 1 ? xs[xs.size() - 1] - xs[xs.size() - 2] : near_s;
+            for (std::size_t j = 0; j + 1 < ys.size(); ++j) {
+                const Real dy = ys[j + 1] - ys[j];
+                const Real ym = Real(0.5) * (ys[j] + ys[j + 1]);
+                boundary_positions.push_back(Vec3(lower.x, ym, lower.z));
+                boundary_masses.push_back(options.rho0 * dx_first * dy);
+                boundary_h.push_back(Real(1.3) * std::sqrt(dx_first * dy));
+                boundary_positions.push_back(Vec3(upper.x, ym, lower.z));
+                boundary_masses.push_back(options.rho0 * dx_last * dy);
+                boundary_h.push_back(Real(1.3) * std::sqrt(dx_last * dy));
+            }
+        } else {
+            std::vector<Vec3> solid_lattice;
+            const long long nx = static_cast<long long>(
+                std::floor((upper.x - lower.x) / spacing));
+            const long long ny = static_cast<long long>(
+                std::floor((upper.y - lower.y) / spacing));
+            for (long long j = 0; j < ny; ++j) {
+                const Real y = lower.y + (static_cast<Real>(j) + Real(0.5)) * spacing;
+                for (long long i = 0; i < nx; ++i) {
+                    const Real x = lower.x + (static_cast<Real>(i) + Real(0.5)) * spacing;
+                    const Vec3 p(x, y, lower.z);
+                    if (point_in_polygon_2d(p, wall_polygon)) {
+                        solid_lattice.push_back(p);
+                        continue;
+                    }
+                    lattice_positions.push_back(p);
+                    lattice_masses.push_back(uniform_mass);
+                    lattice_h.push_back(uniform_h);
+                }
+            }
+            std::set<std::pair<long long, long long> > outer_seen;
+            auto add_outer_edge = [&](const Vec3& a, const Vec3& b) {
+                const Real edge_length = norm(b - a);
+                if (!(edge_length > Real(1e-14))) return;
+                const long long segments = std::max<long long>(
+                    1, static_cast<long long>(std::llround(edge_length / spacing)));
+                for (long long k = 0; k < segments; ++k) {
+                    const Real t = (static_cast<Real>(k) + Real(0.5)) /
+                        static_cast<Real>(segments);
+                    const Vec3 p = a + (b - a) * t;
+                    const long long qx = static_cast<long long>(std::llround(p.x * Real(1e10)));
+                    const long long qy = static_cast<long long>(std::llround(p.y * Real(1e10)));
+                    if (outer_seen.insert(std::make_pair(qx, qy)).second) {
+                        boundary_positions.push_back(p);
+                        boundary_masses.push_back(uniform_mass);
+                        boundary_h.push_back(uniform_h);
+                    }
+                }
+            };
+            const Vec3 domain_lower(lower.x, lower.y, lower.z);
+            const Vec3 domain_upper(upper.x, upper.y, lower.z);
+            add_outer_edge(Vec3(domain_lower.x, domain_lower.y, lower.z),
+                           Vec3(domain_upper.x, domain_lower.y, lower.z));
+            add_outer_edge(Vec3(domain_upper.x, domain_lower.y, lower.z),
+                           Vec3(domain_upper.x, domain_upper.y, lower.z));
+            add_outer_edge(Vec3(domain_upper.x, domain_upper.y, lower.z),
+                           Vec3(domain_lower.x, domain_upper.y, lower.z));
+            add_outer_edge(Vec3(domain_lower.x, domain_upper.y, lower.z),
+                           Vec3(domain_lower.x, domain_lower.y, lower.z));
+            for (Size i = 0; i < solid_lattice.size(); ++i) {
+                boundary_positions.push_back(solid_lattice[i]);
+                boundary_masses.push_back(uniform_mass);
+                boundary_h.push_back(uniform_h);
             }
         }
-        std::vector<Vec3> uniform_boundary;
-        const Size wall_boundary_count = uniform_boundary.size();
-        std::set<std::pair<long long, long long> > outer_seen;
-        auto add_outer_edge = [&](const Vec3& a, const Vec3& b) {
-            const Real edge_length = norm(b - a);
-            if (!(edge_length > Real(1e-14))) return;
-            const long long segments = std::max<long long>(
-                1, static_cast<long long>(std::llround(edge_length / spacing)));
-            for (long long k = 0; k < segments; ++k) {
-                const Real t = (static_cast<Real>(k) + Real(0.5)) /
-                    static_cast<Real>(segments);
-                const Vec3 p = a + (b - a) * t;
-                const long long qx = static_cast<long long>(std::llround(p.x * Real(1e10)));
-                const long long qy = static_cast<long long>(std::llround(p.y * Real(1e10)));
-                if (outer_seen.insert(std::make_pair(qx, qy)).second) {
-                    uniform_boundary.push_back(p);
-                }
-            }
-        };
-        const Vec3 domain_lower(lower.x, lower.y, lower.z);
-        const Vec3 domain_upper(upper.x, upper.y, lower.z);
-        add_outer_edge(Vec3(domain_lower.x, domain_lower.y, lower.z),
-                       Vec3(domain_upper.x, domain_lower.y, lower.z));
-        add_outer_edge(Vec3(domain_upper.x, domain_lower.y, lower.z),
-                       Vec3(domain_upper.x, domain_upper.y, lower.z));
-        add_outer_edge(Vec3(domain_upper.x, domain_upper.y, lower.z),
-                       Vec3(domain_lower.x, domain_upper.y, lower.z));
-        add_outer_edge(Vec3(domain_lower.x, domain_upper.y, lower.z),
-                       Vec3(domain_lower.x, domain_lower.y, lower.z));
-        for (Size i = 0; i < solid_lattice.size(); ++i) {
-            uniform_boundary.push_back(solid_lattice[i]);
-        }        io::ParticleFileData boundary_data;
-        for (Size i = 0; i < uniform_boundary.size(); ++i) {
-            boundary_data.position.push_back(uniform_boundary[i]);
+        io::ParticleFileData boundary_data;
+        for (Size i = 0; i < boundary_positions.size(); ++i) {
+            boundary_data.position.push_back(boundary_positions[i]);
             boundary_data.velocity.push_back(options.inflow_velocity);
-            boundary_data.mass.push_back(uniform_mass);
-            boundary_data.smoothing_length.push_back(uniform_h);
+            boundary_data.mass.push_back(boundary_masses[i]);
+            boundary_data.smoothing_length.push_back(boundary_h[i]);
             boundary_data.density.push_back(options.rho0);
             boundary_data.pressure.push_back(Real(0));
             boundary_data.material.push_back(material_boundary);
@@ -835,6 +931,18 @@ inline CgnsParticleizationResult particleize_cgns(
     const Real extent_xy = std::max(max_x - min_x, max_y - min_y);
     result.dimension = extent_z <= Real(1e-10) * std::max(Real(1), extent_xy) ? 2 : 3;
 
+    if (!uniform_lattice_ready && resample > Real(0)) {
+        const Real min_h = Real(1.3) * resample;
+        const Real inv_dim = Real(1) / static_cast<Real>(result.dimension);
+        for (Size i = 0; i < fluid_h_all.size(); ++i) {
+            Real h = std::max(fluid_h_all[i], min_h);
+            const Real mass_h = Real(1.3) * std::pow(fluid_masses_all[i] / options.rho0, inv_dim);
+            if (mass_h > h) h = mass_h;
+            fluid_h_all[i] = h;
+            fluid_masses_all[i] = options.rho0 * std::pow(h / Real(1.3), static_cast<Real>(result.dimension));
+        }
+    }
+
     if (!uniform_lattice_ready && options.smoothing_contrast > Real(1) && !fluid_h_all.empty()) {
         std::vector<Real> sorted_h = fluid_h_all;
         std::sort(sorted_h.begin(), sorted_h.end());
@@ -855,18 +963,18 @@ inline CgnsParticleizationResult particleize_cgns(
     std::vector<Real> boundary_h_values;
     for (Size i = 0; i < result.particles.material.size(); ++i) {
         if (result.particles.material[i] == material_boundary) {
-            result.particles.smoothing_length[i] = boundary_h;
-            result.particles.mass[i] = uniform_lattice_ready
-                ? options.rho0 * result.particle_spacing * result.particle_spacing
-                : options.rho0 * std::pow(boundary_h, static_cast<Real>(result.dimension));
+            if (!uniform_lattice_ready) {
+                result.particles.smoothing_length[i] = boundary_h;
+                result.particles.mass[i] = options.rho0 * std::pow(boundary_h / Real(1.3), static_cast<Real>(result.dimension));
+            }
             boundary_positions.push_back(result.particles.position[i]);
             boundary_velocities.push_back(result.particles.velocity[i]);
             boundary_masses.push_back(result.particles.mass[i]);
-            boundary_h_values.push_back(boundary_h);
+            boundary_h_values.push_back(result.particles.smoothing_length[i]);
         }
     }
 
-    if (uniform_lattice_ready || !options.normalize_density) {
+    if ((uniform_lattice_ready && !options.graded_lattice) || !options.normalize_density) {
         result.density_error = Real(0);
     } else {
         result.density_error = normalize_fluid_density(
@@ -967,7 +1075,10 @@ inline void write_particleized_case(const std::string& cfg_path,
     out << "incompressible_projection = false\n";
     out << "projection_relaxation = 1.0\n";
     out << "outlet_sponge = true\n";
-    out << "outlet_sponge_width = " << (Real(8) * max_h) << "\n";
+    const Real domain_extent_x = result.upper.x - result.lower.x;
+    const Real domain_extent_y = result.upper.y - result.lower.y;
+    const Real sponge_width = std::min(Real(8) * max_h, Real(0.1) * std::min(domain_extent_x, domain_extent_y));
+    out << "outlet_sponge_width = " << sponge_width << "\n";
     out << "outlet_sponge_strength = 10\n";
     out << "xsph_strength = 0.1\n";
     out << "particle_shifting = 0.01\n";
@@ -978,6 +1089,11 @@ inline void write_particleized_case(const std::string& cfg_path,
     out << "dt_max = 0.05\n";
     out << "load_balance_interval = 10\n";
     out << "load_balance_bins = 4096\n";
+    out << "turbulence_model = k-omega-sst\n";
+    out << "turbulence_transport = true\n";
+    out << "minimum_separation = " << (Real(0.5) * (result.particle_spacing > Real(0) ? result.particle_spacing : max_h / Real(1.3))) << "\n";
+    out << "clamp_negative_pressure = true\n";
+    out << "dynamic_boundary_density = true\n";
     out << "steady = true\n";
     out << "history_interval = 1\n";
     out << "steps = 10000\n";

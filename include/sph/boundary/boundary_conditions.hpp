@@ -134,7 +134,8 @@ SPH_HD inline void apply_face_boundary(Real& coordinate, Vec3& velocity,
         // position for now.
         break;
     case BoundaryKind::FarField:
-        velocity = face.velocity;
+        // Inflow is prescribed; outflow keeps its zero-gradient state.
+        if (normal * outward_sign < Real(0)) velocity = face.velocity;
         break;
     case BoundaryKind::Open:
         if (normal * outward_sign > Real(0)) normal = Real(0);
