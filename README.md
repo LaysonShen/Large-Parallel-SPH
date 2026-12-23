@@ -1,6 +1,6 @@
-# Large-Parallel-SPH
+# lpSPH
 
-一个无网格、粒子型、面向多物理场 CFD 的 SPH 求解器。目标是：**轻量、模块化、可移植**，同一套算法代码可以在 Serial、Kokkos（CPU/GPU）以及后续的 MPI 域分解上运行。
+lpSPH（Large-Parallel-SPH）是一个无网格、粒子型、面向多物理场 CFD 的 SPH 求解器。目标是：**轻量、模块化、可移植**，同一套算法代码可以在 Serial、Kokkos（CPU/GPU）以及后续的 MPI 域分解上运行。
 
 当前状态：**Milestone 1 完成，Milestone 2 进行中**。已包含 1D/2D/3D 弱可压缩 SPH（WCSPH）、动态边界粒子、均匀网格邻域搜索、多种输出格式、MPI 通信抽象、独立前处理模块和测试。
 
@@ -23,7 +23,7 @@
 
 ```
               ┌────────────────────────────┐
-              │        sph-sim (CLI)       │
+              │        lpSPH (CLI)       │
               │   配置 → 场景 → 时间循环    │
               └─────────────┬──────────────┘
                             │
@@ -180,8 +180,6 @@ max = 0.35 0.45 0
 | `projection_relaxation` | real | `1` | 不可压投影速度修正的欠松弛系数，范围 `(0,1]` |
 | `xsph_strength` | real | `0` | XSPH 速度平滑强度，用于抑制不可压长时积分中的速度噪声 |
 | `particle_shifting` | real | `0` | 粒子平移正则化强度，沿 SPH 浓度梯度降低粒子聚集 |
-| `grid_projection` | bool | `false` | 二维时改用笛卡尔粒子-网格 MAC 投影 |
-| `projection_grid_spacing` | real | `0` | 网格投影单元尺寸；`0` 表示使用 `h` |
 | `mls_correction` | bool | `false` | 启用 MLS 一阶核梯度修正 |
 | `les` | bool | `false` | 启用 Smagorinsky LES 粘性 |
 | `smagorinsky_cs` | real | `0.1` | Smagorinsky 系数 |
@@ -299,23 +297,23 @@ cmake -S . -B build -DSPH_WITH_EIGEN=ON
 
 ```bash
 # Windows / VS2017
-build/vs2017/Release/sph-sim.exe run examples/dam_break.cfg
-build/vs2017/Release/sph-sim.exe info
+build/vs2017/Release/lpSPH.exe run examples/dam_break.cfg
+build/vs2017/Release/lpSPH.exe info
 
 # Linux / GCC 9
-./build/gcc9/sph-sim run examples/dam_break.cfg
-./build/gcc9/sph-sim info
+./build/gcc9/lpSPH run examples/dam_break.cfg
+./build/gcc9/lpSPH info
 
 # 三维算例
-build/vs2017/Release/sph-sim.exe run examples/dam_break_3d.cfg
-./build/gcc9/sph-sim run examples/dam_break_3d.cfg
+build/vs2017/Release/lpSPH.exe run examples/dam_break_3d.cfg
+./build/gcc9/lpSPH run examples/dam_break_3d.cfg
 
 # 三维球体障碍物
-build/vs2017/Release/sph-sim.exe run examples/sphere_obstacle_3d.cfg
-./build/gcc9/sph-sim run examples/sphere_obstacle_3d.cfg
+build/vs2017/Release/lpSPH.exe run examples/sphere_obstacle_3d.cfg
+./build/gcc9/lpSPH run examples/sphere_obstacle_3d.cfg
 ```
 
-手动 `-B build` 时：Windows 多配置生成器在 `build/Release/sph-sim.exe` 或 `build/Debug/sph-sim.exe`；Linux Makefiles 在 `build/sph-sim`。`--help` 可查看全部命令。
+手动 `-B build` 时：Windows 多配置生成器在 `build/Release/lpSPH.exe` 或 `build/Debug/lpSPH.exe`；Linux Makefiles 在 `build/lpSPH`。`--help` 可查看全部命令。
 
 ### 数值方法
 
@@ -440,7 +438,7 @@ ctest --test-dir build/gcc9 --output-on-failure
 
 ### 绕流基准工具
 
-构建 `sph-flow-benchmark` 后，可用环境变量扫描圆柱或 NACA0012 绕流参数，并输出 `Cd/Cl/Cm/St/Re` JSON。`SPH_SCENE` 默认为 `cylinder`；设置 `SPH_SOLVER=grid` 可改用二维 MAC 网格求解器。
+构建 `sph-flow-benchmark` 后，可用环境变量扫描圆柱或 NACA0012 绕流参数，并输出 `Cd/Cl/Cm/St/Re` JSON。`SPH_SCENE` 默认为 `cylinder`。
 
 ```powershell
 # 圆柱
@@ -459,33 +457,9 @@ $env:SPH_WARMUP="100"
 .\build\p0\Release\sph-flow-benchmark.exe
 ```
 
-可调参数：`SPH_SCENE`、`SPH_SPACING`、`SPH_GRID`、`SPH_DT`、`SPH_STEPS`、`SPH_WARMUP`、`SPH_XSPH`、`SPH_ALPHA`、`SPH_VISCOSITY`、`SPH_GRAVITY`、`SPH_PERTURB`、`SPH_HALF_HEIGHT`、`SPH_DOMAIN_MAX_X`、`SPH_CHORD`、`SPH_ANGLE`、`SPH_PRINT_INTERVAL`、`SPH_SOLVER`；设置 `SPH_CSV=1` 会把 `Cl` 时间序列写到标准错误。输出还包含基于 FFT 的 `st_fft` 以及网格表面压力积分 `cd_grid/cl_grid/cm_grid` 诊断量。设置 `SPH_GATE=1` 后，`SPH_CD_REF`、`SPH_CL_REF`、`SPH_ST_REF` 的任一相对误差超过 3% 时程序返回退出码 `2`。
+可调参数：`SPH_SCENE`、`SPH_SPACING`、`SPH_GRID`、`SPH_DT`、`SPH_STEPS`、`SPH_WARMUP`、`SPH_XSPH`、`SPH_ALPHA`、`SPH_VISCOSITY`、`SPH_GRAVITY`、`SPH_PERTURB`、`SPH_HALF_HEIGHT`、`SPH_DOMAIN_MAX_X`、`SPH_CHORD`、`SPH_ANGLE`、`SPH_PRINT_INTERVAL`；设置 `SPH_CSV=1` 会把 `Cl` 时间序列写到标准错误。输出还包含基于 FFT 的 `st_fft`。设置 `SPH_GATE=1` 后，`SPH_CD_REF`、`SPH_CL_REF`、`SPH_ST_REF` 的任一相对误差超过 3% 时程序返回退出码 `2`。
 
 
-### 二维定常/非定常 CFD 参考基准
-
-技术路线调整说明与结果见 [`docs/cfd_validation.md`](docs/cfd_validation.md)。新增两个独立基准：
-
-- `sph-panel-benchmark`：NACA0012 定常涡面板解，输出 `Cl` 与线性残差；
-- `sph-lbm-benchmark`：D2Q9/TRT 格子 Boltzmann 求解器，输出圆柱非定常 `Cd/Cl_rms/St` 和 NACA 定常交叉验证。
-
-```powershell
-# 定常 NACA0012 0°
-$env:SPH_ANGLE="0"
-.\build\p0\Release\sph-panel-benchmark.exe
-
-# 非定常圆柱 Re=100
-$env:SPH_SCENE="cylinder"
-$env:SPH_DX="0.005"
-$env:SPH_HALF_HEIGHT="0.8"
-$env:SPH_DOMAIN_MAX_X="2.4"
-$env:SPH_RE="100"
-$env:SPH_STEPS="8000"
-$env:SPH_WARMUP="2000"
-.\build\p0\Release\sph-lbm-benchmark.exe
-```
-
-最终结果日志统一保存在 `log/`（已加入 `.gitignore`）。
 ## 工具链
 
 - Windows：Visual Studio 2017（x64，`Visual Studio 15 2017`）
@@ -505,3 +479,4 @@ P1 的重点是 **离散格式、矩阵求解、湍流模型**，并以 **NACA00
 | M5 | preCICE 多学科耦合与更多物理模块 |
 
 更详细的设计说明见 [`docs/design.md`](docs/design.md)。
+

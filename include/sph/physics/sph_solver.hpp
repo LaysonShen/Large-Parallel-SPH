@@ -24,7 +24,6 @@
 #include "sph/physics/forces.hpp"
 #include "sph/physics/implicit_viscosity.hpp"
 #include "sph/physics/pressure_projection.hpp"
-#include "sph/physics/grid_pressure_projection.hpp"
 #include "sph/time/integrators.hpp"
 #include "sph/time/termination.hpp"
 #include "sph/turbulence/smagorinsky.hpp"
@@ -110,8 +109,6 @@ public:
         Real xsph_strength;
         Real particle_shifting;
         Real minimum_separation;
-        bool grid_projection;
-        Real projection_grid_spacing;
         Vec3 projection_force_center;
         Real projection_force_radius;
         linalg::SolverKind implicit_pressure_solver;
@@ -157,8 +154,8 @@ public:
               kutta_upper(Index(-1)),
               kutta_lower(Index(-1)),
               kutta_mode(), kutta_penalty(Real(0)), xsph_strength(Real(0)),
-              particle_shifting(Real(0)), minimum_separation(Real(0)), grid_projection(false),
-              projection_grid_spacing(Real(0)), projection_force_center(),
+              particle_shifting(Real(0)), minimum_separation(Real(0)),
+              projection_force_center(),
               projection_force_radius(Real(0)),
               implicit_pressure_solver(linalg::SolverKind::BiCGSTAB),
               implicit_pressure_preconditioner(
@@ -292,18 +289,7 @@ public:
         validate_state("after integration");
         rebuild_cells();
         const PressureProjectionResult projection =
-            (params_.grid_projection && params_.dimension == 2)
-                ? grid_incompressible_pressure_projection(
-                      particles_, domain_, params_.h, params_.dimension,
-                      params_.rho0, dt, boundary_conditions_,
-                      params_.projection_grid_spacing, true,
-                      params_.implicit_pressure_solver,
-                      params_.implicit_pressure_preconditioner,
-                      params_.implicit_pressure_options,
-                      params_.projection_relaxation,
-                      params_.projection_force_center,
-                      params_.projection_force_radius)
-                : incompressible_pressure_projection(
+            incompressible_pressure_projection(
                       particles_, cells_, domain_, params_.h,
                       params_.dimension, params_.rho0, dt,
                       boundary_conditions_, true,

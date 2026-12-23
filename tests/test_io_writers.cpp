@@ -92,7 +92,7 @@ int main() {
 
     const std::string vtk = read_file(vtk_path);
     CHECK(contains(vtk, "# vtk DataFile Version 3.0\n"));
-    CHECK(contains(vtk, "Large-Parallel-SPH particles\nASCII\nDATASET POLYDATA\n"));
+    CHECK(contains(vtk, "lpSPH particles\nASCII\nDATASET POLYDATA\n"));
     CHECK(contains(vtk, "POINTS 3 double\n0 0 0\n1 0 0\n0 1 0\n"));
     CHECK(contains(vtk, "VERTICES 3 6\n1 0\n1 1\n1 2\n"));
     CHECK(contains(vtk, "POINT_DATA 3\n"));
@@ -124,7 +124,7 @@ int main() {
     CHECK(contains(vtp, "          1\n          2\n          3\n"));
 
     const std::string tecplot = read_file(tecplot_path);
-    CHECK(contains(tecplot, "TITLE = \"Large-Parallel-SPH particles\""));
+    CHECK(contains(tecplot, "TITLE = \"lpSPH particles\""));
     CHECK(contains(tecplot, "VARIABLES = \"X\" \"Y\" \"Z\" \"Density\" \"Pressure\" "
                             "\"U\" \"V\" \"W\" \"Material\""));
     CHECK(contains(tecplot, "ZONE T=\"particles\", I=3, J=1, K=1, "
@@ -376,3 +376,4 @@ int main() {
     std::cout << "io writer checks passed\n";
     return 0;
 }
+

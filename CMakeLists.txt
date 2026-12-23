@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(LargeParallelSPH
+project(lpSPH
     VERSION 0.1.0
     DESCRIPTION "Lightweight, modular, backend-portable meshless SPH solver"
     LANGUAGES CXX)
@@ -151,8 +151,8 @@ if(SPH_WITH_CGNS)
     endif()
 endif()
 
-add_executable(sph-sim src/main.cpp)
-target_link_libraries(sph-sim PRIVATE sph_core)
+add_executable(lpSPH src/main.cpp)
+target_link_libraries(lpSPH PRIVATE sph_core)
 
 if(SPH_BUILD_TESTS)
     enable_testing()
@@ -207,18 +207,11 @@ if(SPH_BUILD_TESTS)
     target_link_libraries(sph-p1-model-tests PRIVATE sph_core)
     add_test(NAME sph-p1-model-tests COMMAND sph-p1-model-tests)
 
-    add_executable(sph-cfd-validation-tests tests/test_cfd_validation.cpp)
-    target_link_libraries(sph-cfd-validation-tests PRIVATE sph_core)
-    add_test(NAME sph-cfd-validation-tests COMMAND sph-cfd-validation-tests)
-    add_executable(sph-panel-benchmark tests/benchmark_panel.cpp)
-    target_link_libraries(sph-panel-benchmark PRIVATE sph_core)
-    add_executable(sph-lbm-benchmark tests/benchmark_lbm.cpp)
-    target_link_libraries(sph-lbm-benchmark PRIVATE sph_core)
     add_executable(sph-flow-benchmark tests/benchmark_flow.cpp)
     target_link_libraries(sph-flow-benchmark PRIVATE sph_core)
 endif()
 
 if(SPH_BUILD_EXAMPLES)
     # Examples are plain files, nothing to compile; keep them visible in IDEs.
-    target_sources(sph-sim PRIVATE examples/dam_break.cfg examples/dam_break_3d.cfg examples/sphere_obstacle_3d.cfg examples/cylinder_flow.cfg examples/naca0012_flow.cfg)
+    target_sources(lpSPH PRIVATE examples/dam_break.cfg examples/dam_break_3d.cfg examples/sphere_obstacle_3d.cfg examples/cylinder_flow.cfg examples/naca0012_flow.cfg)
 endif()

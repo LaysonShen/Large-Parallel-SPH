@@ -41,7 +41,7 @@ void write_tecplot_ascii(const std::string& path, const ParticleSet<Backend>& pa
     if (!out) throw std::runtime_error("cannot open output file: " + path);
     out << std::setprecision(std::numeric_limits<Real>::max_digits10);
 
-    out << "TITLE = \"Large-Parallel-SPH particles\"\n";
+    out << "TITLE = \"lpSPH particles\"\n";
     out << "VARIABLES = \"X\" \"Y\" \"Z\" \"Density\" \"Pressure\" "
            "\"U\" \"V\" \"W\" \"Material\"\n";
     // N/E are finite-element zone keys; a particle cloud is a 1-D ordered
@@ -64,3 +64,4 @@ void write_tecplot_ascii(const std::string& path, const ParticleSet<Backend>& pa
 
 } // namespace io
 } // namespace sph
+

@@ -60,12 +60,12 @@ sph::boundary::FaceBoundary make_face_boundary(const std::string& kind,
 
 void usage() {
     std::cout
-        << "Large-Parallel-SPH 0.1.0\n"
+        << "lpSPH 0.1.0\n"
         << "usage:\n"
-        << "  sph-sim run <case>        run <case>.cfg, or particleize <case>.cgns first\n"
-        << "  sph-sim particleize <case> convert <case>.cgns to <case>.cfg\n"
-        << "  sph-sim info              show the compiled backend\n"
-        << "  sph-sim --help            this message\n";
+        << "  lpSPH run <case>        run <case>.cfg, or particleize <case>.cgns first\n"
+        << "  lpSPH particleize <case> convert <case>.cgns to <case>.cfg\n"
+        << "  lpSPH info              show the compiled backend\n"
+        << "  lpSPH --help            this message\n";
 }
 
 int run(const std::string& path) {
@@ -105,10 +105,6 @@ int run(const std::string& path) {
         cfg.real("particle_shifting", sph::Real(0));
     scene.params.minimum_separation =
         cfg.real("minimum_separation", sph::Real(0));
-    scene.params.grid_projection =
-        cfg.boolean("grid_projection", false);
-    scene.params.projection_grid_spacing =
-        cfg.real("projection_grid_spacing", sph::Real(0));
     const std::string pressure_solver =
         cfg.string("implicit_pressure_solver", "bicgstab");
     scene.params.implicit_pressure_solver =
@@ -351,6 +347,7 @@ std::string ensure_case(const std::string& input) {
         }
         sph::comm::MpiComm communicator;
         if (communicator.rank() == 0) {
+#if defined(SPH_HAS_CGNS)
             sph::preprocess::CgnsParticleizationOptions options;
             options.rho0 = sph::Real(1.225);
             options.smoothing_contrast = sph::Real(0);
@@ -383,6 +380,10 @@ std::string ensure_case(const std::string& input) {
             for (std::size_t i = 0; i < result.boundary_labels.size(); ++i) {
                 std::cout << "  BC " << result.boundary_labels[i] << "\n";
             }
+#else
+            throw std::runtime_error(
+                "CGNS support is not enabled; cannot particleize " + cgns_path);
+#endif
         }
         communicator.barrier();
     }
@@ -451,3 +452,4 @@ int main(int argc, char** argv) {
     usage();
     return 2;
 }
+

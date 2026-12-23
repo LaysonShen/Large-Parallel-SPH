@@ -53,7 +53,7 @@ void write_vtk(const std::string& path, const ParticleSet<Backend>& particles) {
     out << std::setprecision(std::numeric_limits<Real>::max_digits10);
 
     out << "# vtk DataFile Version 3.0\n";
-    out << "Large-Parallel-SPH particles\n";
+    out << "lpSPH particles\n";
     out << "ASCII\n";
     out << "DATASET POLYDATA\n";
     out << "POINTS " << n << " double\n";
@@ -91,3 +91,4 @@ void write_vtk(const std::string& path, const ParticleSet<Backend>& particles) {
 
 } // namespace io
 } // namespace sph
+
