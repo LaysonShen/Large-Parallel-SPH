@@ -99,6 +99,10 @@ int run(const std::string& path) {
         cfg.boolean("incompressible_projection", false);
     scene.params.projection_relaxation =
         cfg.real("projection_relaxation", sph::Real(1));
+    scene.params.projection_iterations =
+        cfg.integer("projection_iterations", 1);
+    scene.params.projection_divergence_tolerance =
+        cfg.real("projection_divergence_tolerance", sph::Real(0));
     scene.params.xsph_strength =
         cfg.real("xsph_strength", sph::Real(0));
     scene.params.particle_shifting =
@@ -322,6 +326,18 @@ bool file_exists(const std::string& path) {
     return in.good();
 }
 
+bool is_hdf5_file(const std::string& path) {
+    std::ifstream in(path.c_str(), std::ios::binary);
+    if (!in) return false;
+    unsigned char signature[8] = {0};
+    in.read(reinterpret_cast<char*>(signature), 8);
+    static const unsigned char hdf5_signature[8] = {
+        0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a};
+    for (int i = 0; i < 8; ++i) {
+        if (signature[i] != hdf5_signature[i]) return false;
+    }
+    return true;
+}
 std::string lower_copy(std::string value) {
     for (std::size_t i = 0; i < value.size(); ++i) {
         value[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(value[i])));
@@ -370,8 +386,12 @@ std::string ensure_case(const std::string& input, bool force_particleize = false
             options.clip_radius = clip_env != nullptr
                 ? static_cast<sph::Real>(std::atof(clip_env))
                 : sph::Real(-1);
+            const char* hdf5_env = std::getenv("SPH_HDF5_DLL");
             const sph::preprocess::CgnsParticleizationResult result =
-                sph::preprocess::particleize_cgns(cgns_path, options);
+                is_hdf5_file(cgns_path)
+                    ? sph::preprocess::particleize_cgns_hdf5(
+                          cgns_path, options, hdf5_env != nullptr ? hdf5_env : "")
+                    : sph::preprocess::particleize_cgns(cgns_path, options);
             const std::string particle_path = base + ".particles";
             sph::io::write_particle_file(particle_path, result.particles);
 #if defined(SPH_HAS_CGNS)

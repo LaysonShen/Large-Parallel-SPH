@@ -101,6 +101,8 @@ public:
         bool dynamic_boundary_density;
         bool incompressible_projection;
         Real projection_relaxation;
+        int projection_iterations;
+        Real projection_divergence_tolerance;
         bool kutta_mode_constraint;
         Index kutta_upper;
         Index kutta_lower;
@@ -150,6 +152,8 @@ public:
               dynamic_boundary_density(false),
               incompressible_projection(false),
               projection_relaxation(Real(1)),
+              projection_iterations(1),
+              projection_divergence_tolerance(Real(0)),
               kutta_mode_constraint(false),
               kutta_upper(Index(-1)),
               kutta_lower(Index(-1)),
@@ -288,24 +292,53 @@ public:
         integrate(dt);
         validate_state("after integration");
         rebuild_cells();
-        const PressureProjectionResult projection =
-            incompressible_pressure_projection(
-                      particles_, cells_, domain_, params_.h,
-                      params_.dimension, params_.rho0, dt,
-                      boundary_conditions_, true,
-                      params_.implicit_pressure_solver,
-                      params_.implicit_pressure_preconditioner,
-                      params_.implicit_pressure_options,
-                      params_.projection_relaxation,
-                      params_.kutta_mode_constraint
-                          ? params_.kutta_upper : Index(-1),
-                      params_.kutta_mode_constraint
-                          ? params_.kutta_lower : Index(-1),
-                      params_.kutta_mode_constraint
-                          ? &params_.kutta_mode : nullptr,
-                      params_.kutta_penalty);
+        PressureProjectionResult projection;
+        Real initial_divergence = Real(-1);
+        int total_iterations = 0;
+        Real last_residual = Real(0);
+        bool projection_converged = true;
+        const int projection_count =
+            params_.projection_iterations > 0 ? params_.projection_iterations : 1;
+        for (int projection_step = 0; projection_step < projection_count;
+             ++projection_step) {
+            const PressureProjectionResult current =
+                incompressible_pressure_projection(
+                    particles_, cells_, domain_, params_.h,
+                    params_.dimension, params_.rho0, dt,
+                    boundary_conditions_, true,
+                    params_.implicit_pressure_solver,
+                    params_.implicit_pressure_preconditioner,
+                    params_.implicit_pressure_options,
+                    params_.projection_relaxation,
+                    params_.kutta_mode_constraint
+                        ? params_.kutta_upper : Index(-1),
+                    params_.kutta_mode_constraint
+                        ? params_.kutta_lower : Index(-1),
+                    params_.kutta_mode_constraint
+                        ? &params_.kutta_mode : nullptr,
+                    params_.kutta_penalty);
+            if (initial_divergence < Real(0)) {
+                initial_divergence = current.max_divergence_before;
+            }
+            total_iterations += current.iterations;
+            last_residual = current.residual_norm;
+            projection = current;
+            projection.max_divergence_before = initial_divergence;
+            if (!current.converged) {
+                projection_converged = false;
+                break;
+            }
+            if (params_.projection_divergence_tolerance > Real(0) &&
+                current.max_divergence_after <=
+                    params_.projection_divergence_tolerance *
+                        std::max(initial_divergence, Real(1e-30))) {
+                break;
+            }
+        }
+        projection.iterations = total_iterations;
+        projection.residual_norm = last_residual;
         last_projection_ = projection;
-        if (!projection.converged) {
+        if (!projection_converged) {
             throw std::runtime_error(
                 "incompressible pressure projection did not converge");
         }

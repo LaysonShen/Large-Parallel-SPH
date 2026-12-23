@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -17,6 +18,7 @@
 #if defined(SPH_HAS_CGNS)
 #include "sph/io/cgns_writer.hpp"
 #include "sph/preprocess/cgns_particleizer.hpp"
+#include "sph/preprocess/hdf5_cgns_particleizer.hpp"
 #endif
 
 namespace io_test {
@@ -349,6 +351,20 @@ int main() {
         std::remove(mesh_path.c_str());
         std::remove(cfg_path.c_str());
         std::remove(particle_path.c_str());
+    }
+
+    {
+        const char* hdf5_file = std::getenv("SPH_HDF5_CGNS_TEST_FILE");
+        const char* hdf5_dll = std::getenv("SPH_HDF5_DLL");
+        if (hdf5_file != nullptr && hdf5_dll != nullptr) {
+            sph::preprocess::CgnsParticleizationOptions options;
+            options.rho0 = 1.225;
+            const sph::preprocess::CgnsParticleizationResult result =
+                sph::preprocess::particleize_cgns_hdf5(hdf5_file, options, hdf5_dll);
+            CHECK(result.fluid_count > 0);
+            CHECK(result.boundary_count > 0);
+            CHECK(result.dimension == 2 || result.dimension == 3);
+        }
     }
 #endif
 
