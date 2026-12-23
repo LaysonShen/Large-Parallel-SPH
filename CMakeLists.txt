@@ -209,6 +209,8 @@ if(SPH_BUILD_TESTS)
 
     add_executable(sph-flow-benchmark tests/benchmark_flow.cpp)
     target_link_libraries(sph-flow-benchmark PRIVATE sph_core)
+    add_executable(sph-flatplate-postprocess tests/flatplate_postprocess.cpp)
+    target_link_libraries(sph-flatplate-postprocess PRIVATE sph_core)
 endif()
 
 if(SPH_BUILD_EXAMPLES)
