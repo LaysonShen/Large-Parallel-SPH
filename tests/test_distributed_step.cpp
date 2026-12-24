@@ -56,18 +56,24 @@ bool file_exists(const std::string& path) {
     return in.good();
 }
 
-void remove_vtp_frames(const std::string& directory, int max_step) {
+void remove_output_frames(const std::string& directory, int max_step) {
     for (int step = 0; step <= max_step; ++step) {
         std::ostringstream base;
         base << directory << "/particles_" << std::setw(6)
              << std::setfill('0') << step;
         for (const char* suffix : {"", "_r0", "_r1"}) {
-            std::remove((base.str() + suffix + ".vtp").c_str());
+            for (const char* extension : {".vtp", ".vtm", ".vtu", ".vtk"}) {
+                std::remove((base.str() + suffix + extension).c_str());
+            }
         }
     }
 }
 
-sph::Size vtp_point_count(const std::string& contents) {
+bool contains_text(const std::string& contents, const std::string& expected) {
+    return contents.find(expected) != std::string::npos;
+}
+
+sph::Size frame_point_count(const std::string& contents) {
     const std::string key = "NumberOfPoints=\"";
     const sph::Size at = contents.find(key);
     if (at == std::string::npos) return 0;
@@ -166,7 +172,7 @@ int main() {
         // Deprecated convenience overload: merges output and keeps the old
         // per-rank partition files for compatibility.
         const std::string output_dir = "p0_rank_output";
-        remove_vtp_frames(output_dir, 0);
+        remove_output_frames(output_dir, 0);
         auto run_rank = [&](int rank) {
             sph::test::FakeComm comm(cluster, rank);
             Solver solver(domain, params, &comm);
@@ -186,7 +192,7 @@ int main() {
               "legacy overload kept rank 0 output");
         check(file_exists(output_dir + "/particles_000000_r1.vtp"),
               "legacy overload kept rank 1 output");
-        check(vtp_point_count(read_text_file(merged_path)) == 6,
+        check(frame_point_count(read_text_file(merged_path)) == 6,
               "legacy overload merged all particles");
     }
 
@@ -194,7 +200,7 @@ int main() {
         // Default settings: output_frequency = -1 (final only) and
         // output_parts = false (merged file only).
         const std::string output_dir = "p0_merged_output";
-        remove_vtp_frames(output_dir, 2);
+        remove_output_frames(output_dir, 2);
         sph::sim::DistributedRunOptions options;
         options.steps = 2;
         options.dt = sph::Real(0.001);
@@ -218,7 +224,7 @@ int main() {
 
         const std::string final_path = output_dir + "/particles_000002.vtp";
         check(file_exists(final_path), "default frequency wrote final frame");
-        check(vtp_point_count(read_text_file(final_path)) == 6,
+        check(frame_point_count(read_text_file(final_path)) == 6,
               "final merged frame contains particles from every rank");
         check(!file_exists(output_dir + "/particles_000000.vtp"),
               "default frequency does not write the initial state");
@@ -232,7 +238,7 @@ int main() {
     {
         // output_frequency = 1 (after every step) and output_parts = true.
         const std::string output_dir = "p0_merged_parts_output";
-        remove_vtp_frames(output_dir, 2);
+        remove_output_frames(output_dir, 2);
         sph::sim::DistributedRunOptions options;
         options.steps = 2;
         options.dt = sph::Real(0.001);
@@ -270,13 +276,163 @@ int main() {
             check(file_exists(part0_path) && file_exists(part1_path),
                   "output_parts=true writes every partition file");
             const sph::Size merged_points =
-                vtp_point_count(read_text_file(merged_path));
+                frame_point_count(read_text_file(merged_path));
             const sph::Size part_points =
-                vtp_point_count(read_text_file(part0_path)) +
-                vtp_point_count(read_text_file(part1_path));
+                frame_point_count(read_text_file(part0_path)) +
+                frame_point_count(read_text_file(part1_path));
             check(merged_points == 6 && part_points == 6,
                   "merged frame matches the sum of partition files");
         }
+    }
+
+    {
+        // Default VTK output: final merged .vtm/.vtu, no .vtk and no
+        // partition files.
+        const std::string output_dir = "p0_vtk_xml_output";
+        remove_output_frames(output_dir, 2);
+        sph::sim::DistributedRunOptions options;
+        options.steps = 2;
+        options.dt = sph::Real(0.001);
+        options.dt_max = sph::Real(0.001);
+        options.output_dir = output_dir;
+        options.automatic_dt = false;
+        options.halo_width = sph::Real(0.2);
+        options.format = sph::io::OutputFormat::VtkXmlUnstructuredGrid;
+
+        auto run_rank = [&](int rank) {
+            sph::test::FakeComm comm(cluster, rank);
+            Solver solver(domain, params, &comm);
+            solver.particles() = make_rank_particles(rank);
+            sph::comm::SlabDecomposition local_slabs(0, 1, 2, true);
+            sph::sim::run_distributed(solver, local_slabs, comm, options);
+        };
+        std::thread t0(run_rank, 0);
+        std::thread t1(run_rank, 1);
+        t0.join();
+        t1.join();
+
+        const std::string base = output_dir + "/particles_000002";
+        check(file_exists(base + ".vtm"), "VTK output wrote final .vtm master");
+        check(file_exists(base + ".vtu"), "VTK output wrote final .vtu data");
+        check(!file_exists(base + ".vtk"),
+              "VTK output did not write legacy .vtk");
+        check(!file_exists(output_dir + "/particles_000000.vtm") &&
+              !file_exists(output_dir + "/particles_000001.vtm"),
+              "VTK default frequency skips initial/intermediate frames");
+        check(!file_exists(base + "_r0.vtu") &&
+              !file_exists(base + "_r1.vtu"),
+              "VTK output_parts=false suppresses partition .vtu files");
+        check(frame_point_count(read_text_file(base + ".vtu")) == 6,
+              "VTK merged .vtu contains all particles");
+        const std::string vtm = read_text_file(base + ".vtm");
+        check(contains_text(vtm, "type=\"vtkMultiBlockDataSet\""),
+              "VTK master uses MultiBlockData format");
+        check(contains_text(vtm, "file=\"particles_000002.vtu\""),
+              "VTK master references the merged .vtu");
+    }
+
+    {
+        // Periodic VTK output with per-rank .vtu partition files; the .vtm
+        // master indexes the partitions while the merged .vtu is also kept.
+        const std::string output_dir = "p0_vtk_xml_parts_output";
+        remove_output_frames(output_dir, 2);
+        sph::sim::DistributedRunOptions options;
+        options.steps = 2;
+        options.dt = sph::Real(0.001);
+        options.dt_max = sph::Real(0.001);
+        options.output_frequency = 1;
+        options.output_parts = true;
+        options.output_dir = output_dir;
+        options.automatic_dt = false;
+        options.halo_width = sph::Real(0.2);
+        options.format = sph::io::OutputFormat::VtkXmlUnstructuredGrid;
+
+        auto run_rank = [&](int rank) {
+            sph::test::FakeComm comm(cluster, rank);
+            Solver solver(domain, params, &comm);
+            solver.particles() = make_rank_particles(rank);
+            sph::comm::SlabDecomposition local_slabs(0, 1, 2, true);
+            sph::sim::run_distributed(solver, local_slabs, comm, options);
+        };
+        std::thread t0(run_rank, 0);
+        std::thread t1(run_rank, 1);
+        t0.join();
+        t1.join();
+
+        check(!file_exists(output_dir + "/particles_000000.vtm"),
+              "VTK positive frequency starts after the first step");
+        for (int step = 1; step <= 2; ++step) {
+            std::ostringstream base;
+            base << output_dir << "/particles_" << std::setw(6)
+                 << std::setfill('0') << step;
+            const std::string merged_path = base.str() + ".vtu";
+            const std::string part0_path = base.str() + "_r0.vtu";
+            const std::string part1_path = base.str() + "_r1.vtu";
+            const std::string vtm_path = base.str() + ".vtm";
+            check(file_exists(vtm_path) && file_exists(merged_path),
+                  "VTK periodic frame wrote master and merged .vtu");
+            check(file_exists(part0_path) && file_exists(part1_path),
+                  "VTK output_parts=true wrote every partition .vtu");
+            check(!file_exists(base.str() + ".vtk"),
+                  "VTK periodic frame did not write legacy .vtk");
+            const sph::Size merged_points =
+                frame_point_count(read_text_file(merged_path));
+            const sph::Size part_points =
+                frame_point_count(read_text_file(part0_path)) +
+                frame_point_count(read_text_file(part1_path));
+            check(merged_points == 6 && part_points == 6,
+                  "VTK merged frame matches the partition .vtu files");
+            const std::string vtm = read_text_file(vtm_path);
+            std::ostringstream part0_ref;
+            part0_ref << "file=\"particles_" << std::setw(6)
+                      << std::setfill('0') << step << "_r0.vtu\"";
+            std::ostringstream part1_ref;
+            part1_ref << "file=\"particles_" << std::setw(6)
+                      << std::setfill('0') << step << "_r1.vtu\"";
+            check(contains_text(vtm, part0_ref.str()) &&
+                  contains_text(vtm, part1_ref.str()),
+                  "VTK master indexes partition .vtu files");
+        }
+    }
+
+    {
+        // An empty rank still gets an empty .vtu so every .vtm block resolves.
+        const std::string output_dir = "p0_vtk_xml_empty_part_output";
+        remove_output_frames(output_dir, 0);
+        sph::sim::DistributedRunOptions options;
+        options.steps = 0;
+        options.output_dir = output_dir;
+        options.output_parts = true;
+        options.automatic_dt = false;
+        options.format = sph::io::OutputFormat::VtkXmlUnstructuredGrid;
+
+        auto run_rank = [&](int rank) {
+            sph::test::FakeComm comm(cluster, rank);
+            Solver solver(domain, params, &comm);
+            solver.particles() =
+                rank == 0 ? make_rank_particles(0) : ParticleSet();
+            sph::comm::SlabDecomposition local_slabs(0, 1, 2, true);
+            sph::sim::run_distributed(solver, local_slabs, comm, options);
+        };
+        std::thread t0(run_rank, 0);
+        std::thread t1(run_rank, 1);
+        t0.join();
+        t1.join();
+
+        const std::string base = output_dir + "/particles_000000";
+        check(file_exists(base + ".vtm") &&
+              file_exists(base + ".vtu") &&
+              file_exists(base + "_r0.vtu") &&
+              file_exists(base + "_r1.vtu"),
+              "empty VTK partition still writes every referenced .vtu");
+        check(frame_point_count(read_text_file(base + ".vtu")) == 3 &&
+              frame_point_count(read_text_file(base + "_r0.vtu")) == 3 &&
+              frame_point_count(read_text_file(base + "_r1.vtu")) == 0,
+              "empty VTK partition contains zero points and merged keeps all");
+        const std::string vtm = read_text_file(base + ".vtm");
+        check(contains_text(vtm, "index=\"0\" file=\"particles_000000_r0.vtu\"") &&
+              contains_text(vtm, "index=\"1\" file=\"particles_000000_r1.vtu\""),
+              "VTK master indexes an empty partition");
     }
 
     {

@@ -74,7 +74,7 @@ mpiexec -n 4 .\build\Release\sph-sim.exe run examples\dam_break.cfg
 - [x] 粒子越过 slab 边界后的迁移，以及迁移前后的全部场量一致性。
 - [x] 跨 rank 邻域搜索与周期方向的绕回处理。
 - [x] 全局归约接入 CFL、最大速度和最大加速度等求解器参数。
-- [x] 全局合并的 VTK/CGNS/Tecplot 输出；`output_parts = true` 时可选保留 rank-local 分区文件。
+- [x] 全局合并的 VTK XML（`.vtm`/`.vtu`）/CGNS/Tecplot 输出；`output_parts = true` 时可选保留 rank-local `.vtu` 等分区文件。
 - [x] checkpoint/restart 与直方图负载平衡。
 - [ ] 复杂边界条件处理。
 - [x] 使用 `mpiexec` 的多 rank 集成测试（2/4 rank，含周期 slab、checkpoint 和负载平衡）。

@@ -12,7 +12,7 @@
 - 内核回归测试、邻域表与暴力搜索对比、EOS、配置解析、1D/3D 场景、2D 溃坝稳定性。
 
 ### 输出格式
-- legacy ASCII VTK `.vtk`。
+- VTK XML MultiBlockData `.vtm` + UnstructuredGrid `.vtu`（默认 `output_format = vtk`）。
 - VTK XML PolyData `.vtp`。
 - Tecplot ASCII `.dat`。
 - CGNS `.cgns`：writer 与 `FindCGNS.cmake`，受 `SPH_HAS_CGNS` 保护，兼容 CGNS 3.0 与 4.x API。

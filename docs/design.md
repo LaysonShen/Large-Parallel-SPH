@@ -129,7 +129,7 @@ struct ParticleSet {
 - 动量方程：压力 + Monaghan 人工粘性
 - 边界：动态边界粒子（固定速度，参与密度与压力贡献）+ 计算域夹紧
 - 时间推进：半隐式 Euler；CFL 条件基于声速、最大速度与最大加速度
-- 输出：VTK 遗留 ASCII 格式（`UNSTRUCTURED_GRID`），可直接用 ParaView 打开
+- 输出：VTK XML 多块格式（`.vtm` 入口 + `.vtu` 的 `UnstructuredGrid` 数据），可直接用 ParaView 打开
 
 ## 8. 路线图
 

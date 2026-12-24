@@ -33,7 +33,7 @@ public:
 
     void run(int steps, Real dt, Real dt_max, int output_frequency,
              const std::string& output_dir, bool automatic_dt,
-             io::OutputFormat format = io::OutputFormat::VtkLegacy) {
+             io::OutputFormat format = io::OutputFormat::VtkXmlUnstructuredGrid) {
         validate_output_frequency(output_frequency);
         io::ensure_directory(output_dir);
 
@@ -55,8 +55,8 @@ private:
     static void write_frame(const std::string& base, io::OutputFormat format,
                             const ParticleSet<Backend>& particles) {
         switch (format) {
-        case io::OutputFormat::VtkLegacy:
-            io::write_vtk(base + ".vtk", particles);
+        case io::OutputFormat::VtkXmlUnstructuredGrid:
+            io::write_vtk(base, particles);
             break;
         case io::OutputFormat::VtkXmlPolyData:
             io::write_vtp(base + ".vtp", particles);

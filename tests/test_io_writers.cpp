@@ -9,6 +9,7 @@
 
 #include "sph/backend/serial_backend.hpp"
 #include "sph/data/particle_set.hpp"
+#include "sph/io/output_format.hpp"
 #include "sph/io/particle_file.hpp"
 #include "sph/io/tecplot_writer.hpp"
 #include "sph/io/vtk_writer.hpp"
@@ -58,6 +59,17 @@ int main() {
     using namespace io_test;
     using sph::Vec3;
 
+    CHECK(sph::io::parse_output_format("vtk") ==
+              sph::io::OutputFormat::VtkXmlUnstructuredGrid &&
+          sph::io::parse_output_format("vtm") ==
+              sph::io::OutputFormat::VtkXmlUnstructuredGrid &&
+          sph::io::parse_output_format("vtu") ==
+              sph::io::OutputFormat::VtkXmlUnstructuredGrid);
+    CHECK(std::string(sph::io::output_format_name(
+              sph::io::OutputFormat::VtkXmlUnstructuredGrid)) == "vtk");
+    CHECK(std::string(sph::io::output_format_extension(
+              sph::io::OutputFormat::VtkXmlUnstructuredGrid)) == ".vtm");
+
     sph::ParticleSet<B> particles;
     particles.resize(3);
 
@@ -81,29 +93,63 @@ int main() {
     particles.material[1] = 1;
     particles.material[2] = 0;
 
-    const std::string vtk_path = "test_io_writers.vtk";
+    const std::string vtk_input_path = "test_io_writers.vtk";
+    const std::string vtm_path = "test_io_writers.vtm";
+    const std::string vtu_path = "test_io_writers.vtu";
+    const std::string multi_vtm_path = "test_io_writers_multi.vtm";
     const std::string vtp_path = "test_io_writers.vtp";
     const std::string tecplot_path = "test_io_writers.dat";
-    const std::string empty_vtk_path = "test_io_writers_empty.vtk";
+    const std::string empty_vtk_input_path = "test_io_writers_empty.vtk";
+    const std::string empty_vtm_path = "test_io_writers_empty.vtm";
+    const std::string empty_vtu_path = "test_io_writers_empty.vtu";
     const std::string empty_vtp_path = "test_io_writers_empty.vtp";
     const std::string empty_tecplot_path = "test_io_writers_empty.dat";
 
-    sph::io::write_vtk(vtk_path, particles);
+    std::remove(vtk_input_path.c_str());
+    std::remove(vtm_path.c_str());
+    std::remove(vtu_path.c_str());
+    std::remove(multi_vtm_path.c_str());
+    sph::io::write_vtk(vtk_input_path, particles);
+    sph::io::write_vtm(multi_vtm_path, {"first&part.vtu", "second.vtu"});
     sph::io::write_vtp(vtp_path, particles);
     sph::io::write_tecplot_ascii(tecplot_path, particles);
 
-    const std::string vtk = read_file(vtk_path);
-    CHECK(contains(vtk, "# vtk DataFile Version 3.0\n"));
-    CHECK(contains(vtk, "lpSPH particles\nASCII\nDATASET POLYDATA\n"));
-    CHECK(contains(vtk, "POINTS 3 double\n0 0 0\n1 0 0\n0 1 0\n"));
-    CHECK(contains(vtk, "VERTICES 3 6\n1 0\n1 1\n1 2\n"));
-    CHECK(contains(vtk, "POINT_DATA 3\n"));
-    CHECK(contains(vtk, "SCALARS density double 1\nLOOKUP_TABLE default\n"
-                        "1000\n1001\n1002\n"));
-    CHECK(contains(vtk, "SCALARS pressure double 1\nLOOKUP_TABLE default\n"
-                        "10\n20\n30\n"));
-    CHECK(contains(vtk, "VECTORS velocity double\n0.5 0 0\n0 0.5 0\n0 0 0.5\n"));
-    CHECK(contains(vtk, "SCALARS material int 1\nLOOKUP_TABLE default\n0\n1\n0\n"));
+    {
+        std::ifstream legacy_file(vtk_input_path.c_str());
+        CHECK(!legacy_file.good());
+    }
+
+    const std::string vtm = read_file(vtm_path);
+    CHECK(contains(vtm, "<?xml version=\"1.0\"?>"));
+    CHECK(contains(vtm, "<VTKFile type=\"vtkMultiBlockDataSet\" version=\"1.0\" "
+                        "byte_order=\"LittleEndian\">"));
+    CHECK(contains(vtm, "    <DataSet index=\"0\" file=\"test_io_writers.vtu\"/>"));
+
+    const std::string vtu = read_file(vtu_path);
+    CHECK(contains(vtu, "<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" "
+                        "byte_order=\"LittleEndian\">"));
+    CHECK(contains(vtu, "<Piece NumberOfPoints=\"3\" NumberOfCells=\"3\">"));
+    CHECK(contains(vtu, "<PointData Scalars=\"density\" Vectors=\"velocity\">"));
+    CHECK(contains(vtu, "Name=\"density\" NumberOfComponents=\"1\" format=\"ascii\">"));
+    CHECK(contains(vtu, "Name=\"pressure\" NumberOfComponents=\"1\" format=\"ascii\">"));
+    CHECK(contains(vtu, "Name=\"velocity\" NumberOfComponents=\"3\" format=\"ascii\">"));
+    CHECK(contains(vtu, "Name=\"material\" NumberOfComponents=\"1\" format=\"ascii\">"));
+    CHECK(contains(vtu, "<Points>"));
+    CHECK(contains(vtu, "<Cells>"));
+    CHECK(contains(vtu, "Name=\"connectivity\" format=\"ascii\">"));
+    CHECK(contains(vtu, "Name=\"offsets\" format=\"ascii\">"));
+    CHECK(contains(vtu, "Name=\"types\" format=\"ascii\">"));
+    CHECK(contains(vtu, "          1000\n          1001\n          1002\n"));
+    CHECK(contains(vtu, "          10\n          20\n          30\n"));
+    CHECK(contains(vtu, "          0.5 0 0\n          0 0.5 0\n          0 0 0.5\n"));
+    CHECK(contains(vtu, "          0 0 0\n          1 0 0\n          0 1 0\n"));
+    CHECK(contains(vtu, "          0\n          1\n          2\n"));
+    CHECK(contains(vtu, "          1\n          2\n          3\n"));
+    CHECK(contains(vtu, "          1\n          1\n          1\n"));
+
+    const std::string multi_vtm = read_file(multi_vtm_path);
+    CHECK(contains(multi_vtm, "    <DataSet index=\"0\" file=\"first&amp;part.vtu\"/>"));
+    CHECK(contains(multi_vtm, "    <DataSet index=\"1\" file=\"second.vtu\"/>"));
 
     const std::string vtp = read_file(vtp_path);
     CHECK(contains(vtp, "<?xml version=\"1.0\"?>"));
@@ -137,11 +183,21 @@ int main() {
     CHECK(contains(tecplot, "0 1 0 1002 30 0 0 0.5 0\n"));
 
     sph::ParticleSet<B> empty;
-    sph::io::write_vtk(empty_vtk_path, empty);
-    const std::string empty_vtk = read_file(empty_vtk_path);
-    CHECK(contains(empty_vtk, "POINTS 0 double\n"));
-    CHECK(contains(empty_vtk, "VERTICES 0 0\n"));
-    CHECK(contains(empty_vtk, "POINT_DATA 0\n"));
+    std::remove(empty_vtk_input_path.c_str());
+    std::remove(empty_vtm_path.c_str());
+    std::remove(empty_vtu_path.c_str());
+    sph::io::write_vtk(empty_vtk_input_path, empty);
+    {
+        std::ifstream legacy_file(empty_vtk_input_path.c_str());
+        CHECK(!legacy_file.good());
+    }
+    const std::string empty_vtm = read_file(empty_vtm_path);
+    CHECK(contains(empty_vtm, "    <DataSet index=\"0\" file=\"test_io_writers_empty.vtu\"/>"));
+    const std::string empty_vtu = read_file(empty_vtu_path);
+    CHECK(contains(empty_vtu, "<Piece NumberOfPoints=\"0\" NumberOfCells=\"0\">"));
+    CHECK(contains(empty_vtu, "Name=\"density\" NumberOfComponents=\"1\" format=\"ascii\">"));
+    CHECK(contains(empty_vtu, "Name=\"connectivity\" format=\"ascii\">"));
+    CHECK(contains(empty_vtu, "Name=\"types\" format=\"ascii\">"));
 
     sph::io::write_vtp(empty_vtp_path, empty);
     const std::string empty_vtp = read_file(empty_vtp_path);
@@ -368,10 +424,15 @@ int main() {
     }
 #endif
 
-    std::remove(vtk_path.c_str());
+    std::remove(vtk_input_path.c_str());
+    std::remove(vtm_path.c_str());
+    std::remove(vtu_path.c_str());
+    std::remove(multi_vtm_path.c_str());
     std::remove(vtp_path.c_str());
     std::remove(tecplot_path.c_str());
-    std::remove(empty_vtk_path.c_str());
+    std::remove(empty_vtk_input_path.c_str());
+    std::remove(empty_vtm_path.c_str());
+    std::remove(empty_vtu_path.c_str());
     std::remove(empty_vtp_path.c_str());
     std::remove(empty_tecplot_path.c_str());
 
@@ -392,4 +453,3 @@ int main() {
     std::cout << "io writer checks passed\n";
     return 0;
 }
-

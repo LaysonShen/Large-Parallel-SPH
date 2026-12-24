@@ -9,10 +9,13 @@ namespace sph {
 namespace io {
 
 enum class OutputFormat {
-    VtkLegacy,
+    VtkXmlUnstructuredGrid,
     VtkXmlPolyData,
     TecplotAscii,
-    Cgns
+    Cgns,
+    // Deprecated source-compatible alias.  It now writes VTK XML
+    // MultiBlockData (.vtm) with UnstructuredGrid (.vtu) pieces.
+    VtkLegacy = VtkXmlUnstructuredGrid
 };
 
 inline std::string lower_format_name(std::string value) {
@@ -23,8 +26,10 @@ inline std::string lower_format_name(std::string value) {
 
 inline OutputFormat parse_output_format(const std::string& value) {
     const std::string name = lower_format_name(value);
-    if (name == "vtk" || name == "legacy" || name == "vtk-legacy") {
-        return OutputFormat::VtkLegacy;
+    if (name == "vtk" || name == "vtm" || name == "vtu" ||
+        name == "vtk-xml-unstructured" || name == "legacy" ||
+        name == "vtk-legacy") {
+        return OutputFormat::VtkXmlUnstructuredGrid;
     }
     if (name == "vtp" || name == "vtk-xml" || name == "xml") {
         return OutputFormat::VtkXmlPolyData;
@@ -43,7 +48,7 @@ inline OutputFormat parse_output_format(const std::string& value) {
 
 inline const char* output_format_name(OutputFormat format) {
     switch (format) {
-    case OutputFormat::VtkLegacy: return "vtk";
+    case OutputFormat::VtkXmlUnstructuredGrid: return "vtk";
     case OutputFormat::VtkXmlPolyData: return "vtp";
     case OutputFormat::TecplotAscii: return "tecplot";
     case OutputFormat::Cgns: return "cgns";
@@ -53,7 +58,7 @@ inline const char* output_format_name(OutputFormat format) {
 
 inline const char* output_format_extension(OutputFormat format) {
     switch (format) {
-    case OutputFormat::VtkLegacy: return ".vtk";
+    case OutputFormat::VtkXmlUnstructuredGrid: return ".vtm";
     case OutputFormat::VtkXmlPolyData: return ".vtp";
     case OutputFormat::TecplotAscii: return ".dat";
     case OutputFormat::Cgns: return ".cgns";

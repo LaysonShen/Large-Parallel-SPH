@@ -13,7 +13,7 @@ lpSPH（Large-Parallel-SPH）是一个无网格、粒子型、面向多物理场
 | 分布式并行 | MS-MPI（Windows）/ Open MPI 3.1（Linux） | 大规模集群计算 |
 | 多学科耦合 | preCICE 2.5+（规划） | 多物理场耦合与数据映射 |
 | 构建系统 | CMake 3.20+ | 跨平台构建 |
-| 后处理 | VTK / ParaView | 输出 legacy ASCII VTK |
+| 后处理 | VTK / ParaView | 输出 VTK XML MultiBlockData `.vtm` + UnstructuredGrid `.vtu` |
 | 测试 | 内置轻量测试 | 无外部依赖，可后续切换 Google Test |
 | 负载平衡 | Zoltan 3.8+（规划） | 动态域分解 |
 
@@ -57,7 +57,7 @@ lpSPH（Large-Parallel-SPH）是一个无网格、粒子型、面向多物理场
 | `include/sph/data` | 粒子 SoA 容器 |
 | `include/sph/neighbor` | 均匀网格单元表 + 计数排序 |
 | `include/sph/physics` | 状态方程、WCSPH 密度/压力/加速度 |
-| `include/sph/io` | 配置解析、VTK/VTP/Tecplot/CGNS 输出、目录创建 |
+| `include/sph/io` | 配置解析、VTK XML (.vtm/.vtu)/VTP/Tecplot/CGNS 输出、目录创建 |
 | `include/sph/comm` | 串行/MPI 通信契约、slab 域分解基础设施 |
 | `include/sph/preprocess` | 几何区域、晶格采样、ParticleSet 构建 |
 | `include/sph/sim` | 场景装配、时间循环 |
@@ -103,7 +103,7 @@ struct Backend {
    - 计算加速度
    - 时间积分
    - 计算域夹紧
-4. `io::write_vtk` 把当前粒子状态写成 VTK 帧。
+4. `io::write_vtk` 把当前粒子状态写成 VTK XML 多块帧（`.vtm` + `.vtu`）。
 
 ## 2. 输入文件格式
 
@@ -204,7 +204,7 @@ max = 0.35 0.45 0
 | `output_parts` | bool | `false` | 多 rank 运行时是否同时输出各分区的 `particles_<step>_r<rank>.<ext>` 文件 |
 | `output_interval` | int | - | 已弃用；未设置 `output_frequency` 时作为兼容回退（旧配置的 `0` 表示关闭输出） |
 | `output_dir` | string | `out` | 输出目录 |
-| `output_format` | string | `vtk` | `vtk`、`vtp`、`tecplot` 或 `cgns` |
+| `output_format` | string | `vtk` | `vtk`（`.vtm` + `.vtu`）、`vtp`、`tecplot` 或 `cgns` |
 | `boundary_x_min` 等 | string | `wall` | 六个面：`wall`、`slip_wall`、`no_slip_wall`、`inlet`、`outlet`、`farfield`、`open` |
 | `inlet_velocity` | vec3 | `1 0 0` | 入口面速度 |
 | `outlet_velocity` | vec3 | `0 0 0` | 出口面速度 |
@@ -356,34 +356,41 @@ build/vs2017/Release/lpSPH.exe run examples/sphere_obstacle_3d.cfg
 
 ### 输出文件
 
-每次输出生成一帧。默认 `output_frequency = -1`，只在计算结束时写最终帧：
+每次输出生成一帧。默认 `output_frequency = -1`，只在计算结束时写最终帧。
+默认 `output_format = vtk` 写一个 VTK XML 多块入口 `.vtm` 和它引用的
+UnstructuredGrid 数据文件 `.vtu`：
 
 ```
-out/particles_000500.vtk
+out/particles_000500.vtm
+out/particles_000500.vtu
 ```
 
 设置 `output_frequency = 50` 后会在完成第 50、100、... 步后各写一帧：
 
 ```
-out/particles_000050.vtk
-out/particles_000100.vtk
+out/particles_000050.vtm
+out/particles_000050.vtu
+out/particles_000100.vtm
+out/particles_000100.vtu
 ...
 ```
 
-多 rank（分区）运行时，默认只由 rank 0 写一个合并后的完整文件
-`out/particles_<step>.<ext>`。设置 `output_parts = true` 会另外保留每个分区的
-`out/particles_<step>_r<rank>.<ext>` 文件；默认 `false` 不写这些分区文件。
+多 rank（分区）运行时，默认由 rank 0 写合并后的完整结果：`vtk` 格式为
+`out/particles_<step>.vtm` 引用合并后的 `out/particles_<step>.vtu`。设置
+`output_parts = true` 时还会写每个分区的 `out/particles_<step>_r<rank>.vtu`，
+并让 `.vtm` 改为索引这些分区 `.vtu`；合并后的 `.vtu` 仍会保留。默认
+`output_parts = false` 不写任何 `_r<rank>` 分区文件。
 
 `output_format` 可选择：
 
 | `output_format` | 扩展名 | 说明 |
 |------------------|--------|------|
-| `vtk` | `.vtk` | legacy ASCII VTK 3.0 POLYDATA，每个粒子一个 VERTICES 单元（默认） |
+| `vtk` | `.vtm` + `.vtu` | VTK XML MultiBlockData 入口 `.vtm` + UnstructuredGrid 数据块 `.vtu`，每个粒子一个 vertex 单元（默认） |
 | `vtp` | `.vtp` | VTK XML PolyData 1.0 ASCII，每个粒子一个 vertex |
 | `tecplot` | `.dat` | Tecplot ASCII 有序区域：`I=n, J=K=1, ZONETYPE=ORDERED, DATAPACKING=POINT` |
 | `cgns` | `.cgns` | CGNS 3.0 SIDS：一维 Structured 有序区域（`I=n, J=K=1`），每粒子一个顶点（需要 `SPH_WITH_CGNS=ON` 和 CGNS 库） |
 
-Tecplot ASCII 与 CGNS 无法表达空区域：粒子数为 0 时这两个写入函数会抛出 `std::runtime_error`（不会生成空帧）；VTK/VTP 可以写出 0 粒子文件。
+Tecplot ASCII 与 CGNS 无法表达空区域：粒子数为 0 时这两个写入函数会抛出 `std::runtime_error`（不会生成空帧）；VTK XML/VTP 可以写出 0 粒子文件。
 
 所有格式都包含以下粒子字段：
 
@@ -396,7 +403,7 @@ Tecplot ASCII 与 CGNS 无法表达空区域：粒子数为 0 时这两个写入
 
 ### ParaView
 
-1. `File → Open`，选择一个或多个 `particles_*.vtk` 或 `.vtp`。
+1. `File → Open`，选择主入口 `particles_*.vtm`（或其引用的 `.vtu`），或选择 `.vtp`。
 2. 点击 `Apply`。
 3. 在着色下拉框中选择 `density` 或 `pressure` 查看场分布。
 4. 添加 `Filters → Glyph`，`Vectors` 选择 `velocity`，可显示速度箭头。
@@ -407,7 +414,7 @@ Tecplot ASCII 与 CGNS 无法表达空区域：粒子数为 0 时这两个写入
 
 ### 其他工具
 
-VTK/VTP 文件可以被以下工具直接读取：
+VTK XML/VTP 文件可以被以下工具直接读取：
 
 - ParaView / VisIt
 - Python：`vtk`、`meshio`、`pyvista`
@@ -418,7 +425,7 @@ VTK/VTP 文件可以被以下工具直接读取：
 ```python
 import pyvista as pv
 
-frame = pv.read("out/particles_000100.vtk")
+frame = pv.read("out/particles_000100.vtm")
 frame.plot(scalars="density", cmap="viridis")
 ```
 

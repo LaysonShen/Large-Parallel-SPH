@@ -127,8 +127,8 @@ template <class Backend>
 void write_frame(const std::string& base, io::OutputFormat format,
                  const ParticleSet<Backend>& particles) {
     switch (format) {
-    case io::OutputFormat::VtkLegacy:
-        io::write_vtk(base + ".vtk", particles);
+    case io::OutputFormat::VtkXmlUnstructuredGrid:
+        io::write_vtk(base, particles);
         break;
     case io::OutputFormat::VtkXmlPolyData:
         io::write_vtp(base + ".vtp", particles);
@@ -153,25 +153,32 @@ std::vector<Vec3> owned_positions(const ParticleSet<Backend>& particles) {
     return result;
 }
 
-inline std::string frame_name(const std::string& directory, int step,
-                             int rank, int size) {
+inline std::string merged_frame_filename(int step) {
     std::ostringstream name;
-    name << directory << "/particles_" << std::setw(6) << std::setfill('0')
-         << step;
-    if (size > 1) name << "_r" << rank;
+    name << "particles_" << std::setw(6) << std::setfill('0') << step;
     return name.str();
 }
 
+inline std::string part_frame_filename(int step, int rank) {
+    std::ostringstream name;
+    name << merged_frame_filename(step) << "_r" << rank;
+    return name.str();
+}
+
+inline std::string frame_name(const std::string& directory, int step,
+                             int rank, int size) {
+    return directory + "/" +
+           (size > 1 ? part_frame_filename(step, rank)
+                     : merged_frame_filename(step));
+}
+
 inline std::string merged_frame_name(const std::string& directory, int step) {
-    return frame_name(directory, step, 0, 1);
+    return directory + "/" + merged_frame_filename(step);
 }
 
 inline std::string part_frame_name(const std::string& directory, int step,
                                    int rank) {
-    std::ostringstream name;
-    name << directory << "/particles_" << std::setw(6) << std::setfill('0')
-         << step << "_r" << rank;
-    return name.str();
+    return directory + "/" + part_frame_filename(step, rank);
 }
 
 // A compact, fixed-size output record: position, velocity, density, pressure
@@ -285,28 +292,51 @@ ParticleSet<Backend> unpack_output_particles(
 }
 
 template <class Backend>
+void write_part_frame(const std::string& base, io::OutputFormat format,
+                      const ParticleSet<Backend>& particles) {
+    switch (format) {
+    case io::OutputFormat::VtkXmlUnstructuredGrid:
+        io::write_vtu(base + ".vtu", particles);
+        break;
+    case io::OutputFormat::VtkXmlPolyData:
+        io::write_vtp(base + ".vtp", particles);
+        break;
+    case io::OutputFormat::TecplotAscii:
+        if (particles.count > 0) {
+            io::write_tecplot_ascii(base + ".dat", particles);
+        }
+        break;
+    case io::OutputFormat::Cgns:
+        if (particles.count > 0) {
+            io::write_cgns(base + ".cgns", particles);
+        }
+        break;
+    }
+}
+
+template <class Backend>
 void write_owned_frame(const std::string& base, io::OutputFormat format,
                        const ParticleSet<Backend>& particles) {
     if (particles.local_count > particles.count) {
         throw std::runtime_error("particle local_count exceeds count");
     }
     if (particles.local_count == 0) {
-        // VTK/VTP can represent an empty partition.  Tecplot ASCII and CGNS
-        // cannot, so an empty partition simply has no file in those formats.
-        if (format == io::OutputFormat::VtkLegacy ||
+        // VTK XML/VTP can represent an empty partition.  Tecplot ASCII and
+        // CGNS cannot, so an empty partition has no file in those formats.
+        if (format == io::OutputFormat::VtkXmlUnstructuredGrid ||
             format == io::OutputFormat::VtkXmlPolyData) {
             const ParticleSet<Backend> empty;
-            write_frame(base, format, empty);
+            write_part_frame(base, format, empty);
         }
         return;
     }
     if (particles.local_count == particles.count) {
-        write_frame(base, format, particles);
+        write_part_frame(base, format, particles);
         return;
     }
     const ParticleSet<Backend> owned =
         comm::extract_owned_particles(particles);
-    write_frame(base, format, owned);
+    write_part_frame(base, format, owned);
 }
 
 template <class Backend>
@@ -323,11 +353,31 @@ void write_output_frame(const std::string& output_dir, int step,
         write_owned_frame(
             part_frame_name(output_dir, step, communicator.rank()),
             format, particles);
+        if (format == io::OutputFormat::VtkXmlUnstructuredGrid) {
+            // Make sure every partition .vtu exists before rank 0 publishes
+            // the .vtm master index that references them.
+            communicator.barrier();
+        }
     }
     if (communicator.rank() == 0) {
         const ParticleSet<Backend> merged =
             unpack_output_particles<Backend>(gathered);
-        write_frame(merged_frame_name(output_dir, step), format, merged);
+        const std::string merged_base =
+            merged_frame_name(output_dir, step);
+        if (format == io::OutputFormat::VtkXmlUnstructuredGrid) {
+            io::write_vtu(merged_base + ".vtu", merged);
+            std::vector<std::string> blocks;
+            if (output_parts && communicator.size() > 1) {
+                for (int rank = 0; rank < communicator.size(); ++rank) {
+                    blocks.push_back(part_frame_filename(step, rank) + ".vtu");
+                }
+            } else {
+                blocks.push_back(merged_frame_filename(step) + ".vtu");
+            }
+            io::write_vtm(merged_base + ".vtm", blocks);
+        } else {
+            write_frame(merged_base, format, merged);
+        }
     }
 }
 
@@ -416,7 +466,8 @@ struct DistributedRunOptions {
         : steps(0), dt(Real(0)), dt_max(Real(0)), output_interval(0),
           output_frequency(-1), output_parts(false), output_initial(false),
           output_dir("output"), automatic_dt(false), halo_width(Real(0)),
-          format(io::OutputFormat::VtkLegacy), checkpoint_interval(0),
+          format(io::OutputFormat::VtkXmlUnstructuredGrid),
+          checkpoint_interval(0),
           checkpoint_dir("checkpoint"), load_balance_interval(0),
           load_balance_bins(256), halo_tag(100), migration_tag(200),
           history_file(), history_interval(1),
@@ -785,7 +836,8 @@ void run_distributed(physics::SphSolver<Backend>& solver,
                      int steps, Real dt, Real dt_max, int output_interval,
                      const std::string& output_dir, bool automatic_dt,
                      Real halo_width,
-                     io::OutputFormat format = io::OutputFormat::VtkLegacy) {
+                     io::OutputFormat format =
+                         io::OutputFormat::VtkXmlUnstructuredGrid) {
     DistributedRunOptions options;
     options.steps = steps;
     options.dt = dt;
